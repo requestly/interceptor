@@ -7,6 +7,7 @@ import { globalActions } from "store/slices/global/slice";
 import { getAppMode, getIsOnboardingCompleted } from "store/selectors";
 import { getActiveModals } from "store/slices/global/modals/selectors";
 import { getRouteFromCurrentPath } from "utils/URLUtils";
+import { pageViewParams } from "utils/pageViewParams";
 import SyncConsentModal from "../../components/user/SyncConsentModal";
 import { trackPageViewEvent } from "modules/analytics/events/misc/pageView";
 import ImportRulesModal from "components/features/rules/ImportRulesModal";
@@ -72,7 +73,7 @@ const DashboardContent = () => {
 
     // ANALYTICS
     if (isFirstRenderRef.current || (previousLocation && previousLocation !== location)) {
-      trackPageViewEvent(getRouteFromCurrentPath(location.pathname), Object.fromEntries(searchParams));
+      trackPageViewEvent(getRouteFromCurrentPath(location.pathname), pageViewParams(searchParams));
     }
 
     isFirstRenderRef.current = false;
