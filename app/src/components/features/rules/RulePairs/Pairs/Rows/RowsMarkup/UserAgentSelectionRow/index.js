@@ -46,7 +46,7 @@ const UserAgentSelectionRow = ({ rowIndex, pair, pairIndex, isInputDisabled }) =
 
   const getCurrentUserAgentValue = () => {
     return {
-      label: pair.env.replace("msie.msie", "Internet Explorer ").replace(/[.|_]/, " "),
+      label: pair.env.replace("msie.msie", "Internet Explorer ").replace(/[.|_]/g, " "),
     };
   };
 
