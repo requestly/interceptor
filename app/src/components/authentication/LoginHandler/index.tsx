@@ -18,10 +18,10 @@ import * as Sentry from "@sentry/react";
 import { AUTH_PROVIDERS } from "modules/analytics/constants";
 import { clearRedirectMetadata, getRedirectMetadata, isAuthFlowPath } from "features/onboarding/utils";
 import { PRODUCTION_UI_HOSTS } from "utils/AppUtils";
+import { readAccessTokenFromUrl, urlWithoutAccessToken } from "./accessToken";
 
 const ARGUMENTS = {
   REDIRECT_URL: "redirectURL",
-  ACCESS_TOKEN: "accessToken",
 };
 
 const LoginHandler: React.FC = () => {
@@ -132,7 +132,14 @@ const LoginHandler: React.FC = () => {
     }
 
     isAuthenticationAttempted.current = true;
-    const accessToken = params.get(ARGUMENTS.ACCESS_TOKEN);
+    // RQ-3841: the token comes after "#" (never sent to a server), or in the query from older links.
+    const accessToken = readAccessTokenFromUrl(window.location.search, window.location.hash);
+    // Take it out of the address bar, and so out of browser history, as soon as it has been read.
+    // window.history keeps React Router's own state, so the router does not re-render.
+    const urlWithoutToken = urlWithoutAccessToken(window.location.href);
+    if (urlWithoutToken) {
+      window.history.replaceState(window.history.state, "", urlWithoutToken);
+    }
     if (!accessToken) {
       // this route is only meant to be accessed programmatically
       redirectToHome(appMode, navigate);

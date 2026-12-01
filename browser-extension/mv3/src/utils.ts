@@ -121,13 +121,15 @@ export const getBlockedDomains = async () => {
   return cachedBlockedDomains;
 };
 
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 export const isUrlInBlockList = async (url: string) => {
   const blockedDomains = await getBlockedDomains();
   return blockedDomains?.some((domain) => {
     return matchSourceUrl(
       {
         key: SourceKey.HOST,
-        value: `/^(.+\.)?${domain}$/i`, // to match the domain and all its subdomains
+        value: `/^(.+\\.)?${escapeRegExp(domain)}$/i`, // to match the domain and all its subdomains
         operator: SourceOperator.MATCHES,
       },
       url
