@@ -9,10 +9,6 @@ import {
   RuleSourceOperator,
 } from "@requestly/shared/types/entities/rules";
 
-export const escapeForwardSlashes = (value: string): string => {
-  return value.replace(/\//g, "\\/");
-};
-
 export const getRegexSubstitutionStringWithIncrementedIndex = (regexSubstitutionString: string, increment = 0) => {
   return regexSubstitutionString.replace(/\$(\d)+/g, (match: string) => {
     const matchedNumber = match.slice(1);
