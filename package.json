@@ -27,7 +27,7 @@
   },
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
-    "node": ">=20.0.0",
+    "node": ">=22.0.0",
     "npm": ">=8.0.0"
   },
   "bugs": {
