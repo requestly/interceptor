@@ -61,6 +61,7 @@
     },
     "@rollup/plugin-terser": {
       "serialize-javascript": "7.1.4"
-    }
+    },
+    "cross-spawn": "7.1.2"
   }
 }
