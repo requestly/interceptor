@@ -18,7 +18,7 @@
     "url": "https://requestly.com/"
   },
   "engines": {
-    "node": ">=20.0.0",
+    "node": ">=22.0.0",
     "npm": ">=8.0.0"
   },
   "license": "SEE LICENSE IN LICENSE",
@@ -61,6 +61,7 @@
     },
     "@rollup/plugin-terser": {
       "serialize-javascript": "7.1.4"
-    }
+    },
+    "cross-spawn": "7.1.2"
   }
 }

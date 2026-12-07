@@ -18,7 +18,7 @@
     "url": "https://requestly.com/"
   },
   "engines": {
-    "node": ">=20.0.0",
+    "node": ">=22.0.0",
     "npm": ">=8.0.0"
   },
   "scripts": {
@@ -237,6 +237,8 @@
     },
     "@firebase/storage": {
       "undici": "6.29.1"
-    }
+    },
+    "cross-spawn": "7.1.2",
+    "websocket-driver": "0.8.2"
   }
 }
