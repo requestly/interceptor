@@ -30,6 +30,38 @@ import { trackSignUpButtonClicked } from "modules/analytics/events/common/auth/s
 import { setRedirectMetadata } from "features/onboarding/utils";
 import { LoggedOutPopover } from "./LoggedOutPopover/LoggedOutPopover";
 
+// Owns the menu's open state so it always resets with the Dropdown: route changes and
+// sign-out unmount this component, and the Dropdown comes back closed.
+const ProfileMenu = ({ items, userPhoto }) => {
+  const [isOpen, setIsOpen] = useState(false);
+
+  return (
+    <Dropdown
+      trigger={["click"]}
+      overlayClassName="header-profile-dropdown"
+      // antd 4 closes the menu on item click without calling onOpenChange, so reset the state here too.
+      menu={{ items, onClick: () => setIsOpen(false) }}
+      placement="bottomLeft"
+      className="header-profile-dropdown-trigger no-drag"
+      onOpenChange={(open) => {
+        setIsOpen(open);
+        open && trackHeaderClicked("user_menu");
+      }}
+    >
+      {/* A native button makes the menu reachable and operable by keyboard; it carries the name. */}
+      <button
+        type="button"
+        className="header-profile-trigger-btn"
+        aria-label="Account menu"
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+      >
+        <Avatar size={28} src={userPhoto} alt="" shape="square" className="cursor-pointer" style={{ marginTop: 2 }} />
+      </button>
+    </Dropdown>
+  );
+};
+
 export default function HeaderUser() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -52,15 +84,11 @@ export default function HeaderUser() {
   const [loading, setLoading] = useState(false);
   const [hideUserDropDown, setHideUserDropdown] = useState(false);
   const [isSignupButtonLoading, setIsSignupButtonLoading] = useState(false);
-  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
 
   useEffect(() => {
-    const isAuthRoute = Object.values(APP_CONSTANTS.PATHS.AUTH).some(
-      (AUTH_PATH) => location.pathname === AUTH_PATH.ABSOLUTE
+    setHideUserDropdown(
+      Object.values(APP_CONSTANTS.PATHS.AUTH).some((AUTH_PATH) => location.pathname === AUTH_PATH.ABSOLUTE)
     );
-    setHideUserDropdown(isAuthRoute);
-    // Hiding unmounts the Dropdown, which comes back closed; keep aria-expanded in step.
-    if (isAuthRoute) setIsProfileMenuOpen(false);
   }, [location]);
 
   const menuPropItems = useMemo(
@@ -162,36 +190,7 @@ export default function HeaderUser() {
       {user.loggedIn && user?.details?.profile ? (
         <Row align="middle" gutter={4} wrap={false}>
           <Col>
-            <Dropdown
-              trigger={["click"]}
-              overlayClassName="header-profile-dropdown"
-              // antd 4 closes the menu on item click without calling onOpenChange, so reset the state here too.
-              menu={{ items: menuPropItems, onClick: () => setIsProfileMenuOpen(false) }}
-              placement="bottomLeft"
-              className="header-profile-dropdown-trigger no-drag"
-              onOpenChange={(open) => {
-                setIsProfileMenuOpen(open);
-                open && trackHeaderClicked("user_menu");
-              }}
-            >
-              {/* A native button makes the menu reachable and operable by keyboard; it carries the name. */}
-              <button
-                type="button"
-                className="header-profile-trigger-btn"
-                aria-label="Account menu"
-                aria-haspopup="menu"
-                aria-expanded={isProfileMenuOpen}
-              >
-                <Avatar
-                  size={28}
-                  src={userPhoto}
-                  alt=""
-                  shape="square"
-                  className="cursor-pointer"
-                  style={{ marginTop: 2 }}
-                />
-              </button>
-            </Dropdown>
+            <ProfileMenu items={menuPropItems} userPhoto={userPhoto} />
           </Col>
           <Col>
             {!isSafariBrowser() && (!planDetails?.planId || !["active", "past_due"].includes(planDetails?.status)) ? (
