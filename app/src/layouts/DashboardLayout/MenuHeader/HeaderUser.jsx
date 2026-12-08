@@ -62,7 +62,7 @@ export default function HeaderUser() {
   const menuPropItems = useMemo(
     () => [
       {
-        icon: <Avatar size={42} src={userPhoto} shape="square" className="cursor-pointer header-user-avatar" />,
+        icon: <Avatar size={42} src={userPhoto} alt="" shape="square" className="cursor-pointer header-user-avatar" />,
         onClick: () => redirectToAccountDetails(navigate),
         label: (
           <div className="profile-details">
@@ -168,7 +168,14 @@ export default function HeaderUser() {
                 open && trackHeaderClicked("user_menu");
               }}
             >
-              <Avatar size={28} src={userPhoto} shape="square" className="cursor-pointer" style={{ marginTop: 2 }} />
+              <Avatar
+                size={28}
+                src={userPhoto}
+                alt="Account menu"
+                shape="square"
+                className="cursor-pointer"
+                style={{ marginTop: 2 }}
+              />
             </Dropdown>
           </Col>
           <Col>

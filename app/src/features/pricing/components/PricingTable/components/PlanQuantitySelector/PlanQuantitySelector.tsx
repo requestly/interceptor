@@ -39,6 +39,7 @@ const QuantityInput: React.FC<{
       style={{ width: "104px", height: "32px", display: "flex", alignItems: "center" }}
       size="small"
       type="number"
+      aria-label="Number of members"
       min={minQuantity}
       max={1000}
       maxLength={4}
@@ -56,6 +57,7 @@ const QuantitySelect: React.FC<{
 }> = ({ options, value, handleQuantityChange }) => (
   <Select
     className="pricing-plan-quantity-selector__select"
+    aria-label="Number of members"
     options={options}
     value={value}
     onChange={(val) => handleQuantityChange(val)}

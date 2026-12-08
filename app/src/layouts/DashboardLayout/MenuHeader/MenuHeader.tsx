@@ -85,6 +85,7 @@ export const MenuHeader = () => {
         <div className="app-primary-header__right-section">
           <RQButton
             type="transparent"
+            aria-label="Settings"
             icon={<Settings />}
             onClick={() => redirectToSettings(navigate, window.location.pathname, "header")}
           />
