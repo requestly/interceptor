@@ -106,3 +106,10 @@
     }
   }
 }
+
+// WCAG 1.4.11: #004eeb is 2.89:1 against the #141414 header. #1e69ff (antd primary) is ~3.96:1,
+// and white text on it stays at 4.65:1. Hover/active keep the shared button styles.
+.header-upgrade-btn.rq-custom-btn.ant-btn-primary:not(:hover):not(:active) {
+  background: #1e69ff;
+  border-color: #1e69ff;
+}

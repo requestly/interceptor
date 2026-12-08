@@ -63,4 +63,8 @@ export const theme = {
 
   // Tootltip
   "@tooltip-bg": colors.darkGray,
+
+  // Text contrast (WCAG 1.4.3) on the dark surfaces
+  "@text-color-secondary": "fade(@white, 55%)", // antd dark default 45% is ~4.2:1 on #282828
+  "@tabs-highlight-color": "#639ff9", // active tab text; primary (#1e69ff) is ~3.2:1 on #282828
 };
