@@ -52,6 +52,7 @@ export default function HeaderUser() {
   const [loading, setLoading] = useState(false);
   const [hideUserDropDown, setHideUserDropdown] = useState(false);
   const [isSignupButtonLoading, setIsSignupButtonLoading] = useState(false);
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
 
   useEffect(() => {
     setHideUserDropdown(
@@ -161,15 +162,23 @@ export default function HeaderUser() {
             <Dropdown
               trigger={["click"]}
               overlayClassName="header-profile-dropdown"
-              menu={{ items: menuPropItems }}
+              // antd 4 closes the menu on item click without calling onOpenChange, so reset the state here too.
+              menu={{ items: menuPropItems, onClick: () => setIsProfileMenuOpen(false) }}
               placement="bottomLeft"
               className="header-profile-dropdown-trigger no-drag"
               onOpenChange={(open) => {
+                setIsProfileMenuOpen(open);
                 open && trackHeaderClicked("user_menu");
               }}
             >
               {/* A native button makes the menu reachable and operable by keyboard; it carries the name. */}
-              <button type="button" className="header-profile-trigger-btn" aria-label="Account menu">
+              <button
+                type="button"
+                className="header-profile-trigger-btn"
+                aria-label="Account menu"
+                aria-haspopup="menu"
+                aria-expanded={isProfileMenuOpen}
+              >
                 <Avatar
                   size={28}
                   src={userPhoto}
