@@ -168,14 +168,17 @@ export default function HeaderUser() {
                 open && trackHeaderClicked("user_menu");
               }}
             >
-              <Avatar
-                size={28}
-                src={userPhoto}
-                alt="Account menu"
-                shape="square"
-                className="cursor-pointer"
-                style={{ marginTop: 2 }}
-              />
+              {/* A native button makes the menu reachable and operable by keyboard; it carries the name. */}
+              <button type="button" className="header-profile-trigger-btn" aria-label="Account menu">
+                <Avatar
+                  size={28}
+                  src={userPhoto}
+                  alt=""
+                  shape="square"
+                  className="cursor-pointer"
+                  style={{ marginTop: 2 }}
+                />
+              </button>
             </Dropdown>
           </Col>
           <Col>
