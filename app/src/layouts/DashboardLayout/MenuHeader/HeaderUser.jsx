@@ -55,9 +55,12 @@ export default function HeaderUser() {
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
 
   useEffect(() => {
-    setHideUserDropdown(
-      Object.values(APP_CONSTANTS.PATHS.AUTH).some((AUTH_PATH) => location.pathname === AUTH_PATH.ABSOLUTE)
+    const isAuthRoute = Object.values(APP_CONSTANTS.PATHS.AUTH).some(
+      (AUTH_PATH) => location.pathname === AUTH_PATH.ABSOLUTE
     );
+    setHideUserDropdown(isAuthRoute);
+    // Hiding unmounts the Dropdown, which comes back closed; keep aria-expanded in step.
+    if (isAuthRoute) setIsProfileMenuOpen(false);
   }, [location]);
 
   const menuPropItems = useMemo(
