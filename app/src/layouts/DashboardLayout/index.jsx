@@ -105,7 +105,7 @@ const DashboardLayout = () => {
 
       <div className={`app-layout app-dashboard-layout  ${isReadRole ? "read-role" : ""}`}>
         {isAppHeaderVisible && (
-          <header
+          <div
             className={`app-header ${
               isDesktopMode() && isFeatureCompatible(FEATURES.FRAMELESS_DESKTOP_APP)
                 ? `app-mode-desktop app-mode-desktop-${getUserOS()}`
@@ -116,7 +116,7 @@ const DashboardLayout = () => {
             <Conditional condition={isReadRole}>
               <ViewOnlyModeBanner />
             </Conditional>
-          </header>
+          </div>
         )}
 
         {isDesktopAppConnected && shouldShowDesktopAppConnectedScreen ? (
@@ -127,9 +127,9 @@ const DashboardLayout = () => {
             <main id="main-content" className="app-main-content" tabIndex={-1}>
               <DashboardContent />
             </main>
-            <footer className="app-footer">
+            <div className="app-footer">
               <Footer />
-            </footer>
+            </div>
           </>
         )}
       </div>

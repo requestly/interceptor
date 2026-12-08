@@ -120,6 +120,7 @@
 }
 
 // Focus lands on <main> from the skip link; the region itself needs no ring.
-.app-main-content:focus {
+.app-main-content:focus,
+.desktop-app-connected-view:focus {
   outline: none;
 }

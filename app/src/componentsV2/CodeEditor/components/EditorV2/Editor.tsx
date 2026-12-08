@@ -452,6 +452,7 @@ const Editor: React.FC<EditorProps> = ({
             newValue={mergeView.incomingValue}
             onMergeChunk={handleMergeChunk}
             onEditorReady={editorRefCallback}
+            ariaLabel={ariaLabel}
           />
         ) : (
           editor
