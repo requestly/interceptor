@@ -108,8 +108,15 @@
 }
 
 // WCAG 1.4.11: #004eeb is 2.89:1 against the #141414 header. #1e69ff (antd primary) is ~3.96:1,
-// and white text on it stays at 4.65:1. Hover/active keep the shared button styles.
+// and white text on it stays at 4.65:1. Hover/active keep the shared button fills.
 .header-upgrade-btn.rq-custom-btn.ant-btn-primary:not(:hover):not(:active) {
   background: #1e69ff;
   border-color: #1e69ff;
+}
+
+// The shared hover/active fills (#003cca, #002ca9) are under 3:1 against the header, so the
+// edge comes from a light border there (~6.9:1); the label on those fills stays above 8:1.
+.header-upgrade-btn.rq-custom-btn.ant-btn-primary:hover,
+.header-upgrade-btn.rq-custom-btn.ant-btn-primary:active {
+  border-color: var(--requestly-color-primary-text, #639ff9);
 }
