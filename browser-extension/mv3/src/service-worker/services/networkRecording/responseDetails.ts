@@ -180,7 +180,10 @@ const textCopy = (text: string): WebRequestBodyCopy => {
   return { state: "captured", size: text.length, text };
 };
 
-/** Form data as an urlencoded string (repeated keys kept, in order); raw parts joined and read as UTF-8. */
+/**
+ * Form data as an urlencoded string, each key's values in order (Chrome groups values by key and
+ * reports the keys sorted, so field order across keys is not the page's); raw parts joined and read as UTF-8.
+ */
 export const encodeWebRequestBody = (body: WebRequestBody | null | undefined): WebRequestBodyCopy => {
   const notCaptured: WebRequestBodyCopy = { state: "not-captured", size: -1 };
   if (!body || body.error) return notCaptured;
