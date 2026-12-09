@@ -1230,10 +1230,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.gp-dempty--redirect {
-  position: relative;
-}
-
 .gp-redirect {
   display: inline;
 }
@@ -1246,11 +1242,11 @@
 }
 
 .gp-redirect-tip {
-  position: absolute;
+  position: fixed;
+  top: 0;
   left: 0;
-  bottom: calc(100% + 4px);
   z-index: 10;
-  max-width: 100%;
+  max-width: calc(100vw - 16px);
   padding: 6px 8px;
   background: #0b0b0c;
   border: 1px solid var(--gp-menu-border);
@@ -1268,8 +1264,7 @@
   transition: opacity 0.12s ease;
 }
 
-.gp-redirect-link:hover + .gp-redirect-tip,
-.gp-redirect-link:focus-visible + .gp-redirect-tip {
+.gp-redirect-tip--open {
   opacity: 1;
   visibility: visible;
 }
