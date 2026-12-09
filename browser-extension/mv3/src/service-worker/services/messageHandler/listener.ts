@@ -51,6 +51,8 @@ import {
   deleteNetworkRecordingRequests,
   undoNetworkRecordingOperation,
 } from "../networkRecording";
+import { buildMetadataCapabilities } from "../networkRecording/groupsPort";
+import { extraHeadersAvailable } from "../networkRecording/responseDetailsListeners";
 
 const toIdList = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
@@ -68,6 +70,7 @@ export const initExternalMessageListener = () => {
               version: chrome.runtime.getManifest().version,
               isExtensionEnabled: enabled,
               incognitoAllowed,
+              ...buildMetadataCapabilities(extraHeadersAvailable()),
             });
           })
           .catch(() => {
@@ -76,6 +79,7 @@ export const initExternalMessageListener = () => {
               version: chrome.runtime.getManifest().version,
               isExtensionEnabled: false,
               incognitoAllowed: false,
+              ...buildMetadataCapabilities(extraHeadersAvailable()),
             });
           });
         return true;
@@ -131,7 +135,7 @@ export const initMessageHandler = () => {
 
       case CLIENT_MESSAGES.NETWORK_BODY_CAPTURED:
         // Network Interceptor v2: an XHR/Fetch body+headers captured by the SDK page script.
-        onNetworkBodyCaptured(sender.tab?.id, message.payload, sender.frameId);
+        onNetworkBodyCaptured(sender.tab?.id, message.payload, sender.frameId, sender.url);
         break;
 
       case CLIENT_MESSAGES.NETWORK_BODY_RECORDER_READY:

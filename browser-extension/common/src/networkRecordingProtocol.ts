@@ -140,3 +140,86 @@ export type NewGroupResult = { ok: true; groupId: string } | { ok: false; reason
 export type RenameGroupResult = { ok: true } | { ok: false; reason: GroupNameRejection | GroupCommandFailure };
 export type OperationResult = { ok: true; opId: string; count: number } | { ok: false; reason: GroupCommandFailure };
 export type SimpleResult = { ok: true } | { ok: false; reason: GroupCommandFailure };
+
+// --- Response details (opt-in per start with `config.responseDetails`) ---------------------------
+
+export const CAPABILITY_RESPONSE_DETAILS = "responseDetails";
+export const RESPONSE_DETAILS_VERSION = 1;
+
+export interface HarHeader {
+  name: string;
+  value: string;
+}
+
+export interface HarCookie {
+  name: string;
+  value: string;
+  path?: string;
+  domain?: string;
+  /** ISO 8601, from Expires or Max-Age. */
+  expires?: string;
+  httpOnly?: boolean;
+  secure?: boolean;
+  sameSite?: "Strict" | "Lax" | "None";
+}
+
+export type BodyState = "captured" | "empty" | "too-large" | "binary" | "media" | "not-captured";
+
+export interface BodyInfo {
+  state: BodyState;
+  /** "" when unknown. */
+  mimeType: string;
+  /** UTF-16 length of the body text as recorded; for "too-large", the length that went over the cap; -1 unknown. */
+  size: number;
+  /** Request bodies of non-POST page captures only. Response text stays in entry.response.content.text. */
+  text?: string;
+}
+
+export interface RedirectHop {
+  request: {
+    method: string;
+    url: string;
+    headers: HarHeader[];
+    cookies: HarCookie[];
+    body: BodyInfo;
+  };
+  response: {
+    status: number;
+    statusText: string;
+    location: string;
+    headers: HarHeader[];
+    cookies: HarCookie[];
+  };
+  startedDateTime: string;
+  serverIPAddress?: string;
+}
+
+export interface RecordedDetailsV1 {
+  v: typeof RESPONSE_DETAILS_VERSION;
+  source: "webRequest" | "page";
+  api?: "xhr" | "fetch";
+  paired?: boolean;
+  /** The final request: the one entry.response belongs to. */
+  request: {
+    method: string;
+    url: string;
+    headers: HarHeader[];
+    cookies: HarCookie[];
+    body: BodyInfo;
+  };
+  response: {
+    headers: HarHeader[];
+    cookies: HarCookie[];
+    body: BodyInfo;
+  };
+  /** Oldest first. */
+  redirects: RedirectHop[];
+  truncated?: true;
+}
+
+export interface RecordedDetailsOmitted {
+  v: typeof RESPONSE_DETAILS_VERSION;
+  omitted: "budget";
+}
+
+export type RecordedDetails = RecordedDetailsV1 | RecordedDetailsOmitted;

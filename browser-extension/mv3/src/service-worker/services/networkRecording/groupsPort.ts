@@ -1,3 +1,4 @@
+import { CAPABILITY_RESPONSE_DETAILS, RESPONSE_DETAILS_VERSION } from "common/networkRecordingProtocol";
 import type {
   GroupsManifest,
   NetworkRecordingPortMessage,
@@ -42,14 +43,40 @@ export const buildCompleteMessages = (manifest?: GroupsManifest): NetworkRecordi
 export const acceptsGroupsOptIn = (config: { groups?: unknown }, sidePanelAvailable: boolean): boolean =>
   config.groups === true && sidePanelAvailable;
 
-/** The START reply. `groups: true` appears only when the opt-in was accepted; otherwise it is byte-identical to today's. */
+/**
+ * The details version a recording runs at, or 0 when it does not. A literal `true` asks for 1 and a
+ * positive integer asks for that version; anything else is absent. Needs `extraHeaders` (Chrome, Edge).
+ */
+export const acceptsResponseDetailsOptIn = (
+  config: { responseDetails?: unknown },
+  extraHeadersAvailable: boolean
+): number => {
+  if (!extraHeadersAvailable) return 0;
+  const requested = config.responseDetails;
+  if (requested === true) return 1;
+  if (typeof requested === "number" && Number.isInteger(requested) && requested >= 1) {
+    return Math.min(requested, RESPONSE_DETAILS_VERSION);
+  }
+  return 0;
+};
+
+/** The metadata `capabilities` key, advertised exactly where the START opt-in is accepted. */
+export const buildMetadataCapabilities = (extraHeadersAvailable: boolean) =>
+  extraHeadersAvailable ? { capabilities: { [CAPABILITY_RESPONSE_DETAILS]: RESPONSE_DETAILS_VERSION } } : {};
+
+/**
+ * The START reply. `groups: true` and `responseDetails: <v>` appear only when that opt-in was
+ * accepted; otherwise it is byte-identical to today's.
+ */
 export const buildStartReply = <M extends string>(input: {
   targetTabId: number;
   openedMode: M;
   groupsEnabled: boolean;
+  responseDetailsVersion?: number;
 }) => ({
   success: true as const,
   targetTabId: input.targetTabId,
   openedMode: input.openedMode,
   ...(input.groupsEnabled ? { groups: true as const } : {}),
+  ...(input.responseDetailsVersion >= 1 ? { responseDetails: input.responseDetailsVersion } : {}),
 });

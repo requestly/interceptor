@@ -17,7 +17,19 @@ import { GroupedRecordingSession } from "./groupedSession";
 import { returnFocusToSender as focusSender } from "./returnFocus";
 import { surfaceActionOnStop } from "./stopPolicy";
 import type { StopReason } from "./stopPolicy";
-import { acceptsGroupsOptIn, buildCompleteMessages, buildStartReply, buildSubscribeMessages } from "./groupsPort";
+import {
+  acceptsGroupsOptIn,
+  acceptsResponseDetailsOptIn,
+  buildCompleteMessages,
+  buildStartReply,
+  buildSubscribeMessages,
+} from "./groupsPort";
+import { pairKey, ResponseDetailsRecorder } from "./responseDetails";
+import {
+  addResponseDetailsListeners,
+  extraHeadersAvailable,
+  removeResponseDetailsListeners,
+} from "./responseDetailsListeners";
 import type {
   GroupsManifest,
   NetworkRecordingPortMessage,
@@ -88,6 +100,9 @@ export interface NetworkRecordingConfig {
   // Opt-in to grouped recording (groups, pause, move/delete/undo, manifest). Only `true` counts, and
   // only where the side panel API exists; the start reply then carries `groups: true`.
   groups?: boolean;
+  // Opt-in to response details: the requested version (a literal `true` counts as 1). Accepted only
+  // where extraHeaders exists; the start reply then echoes the version in use.
+  responseDetails?: number | boolean;
 }
 
 // 10 MB per-body cap (bytes), LTS-overridable via config.maxPayloadSize. Sized as a "safe maximum":
@@ -115,6 +130,8 @@ interface NetworkRecordingState {
   openMode?: OpenMode;
   // Present only when the start opted in to groups and was accepted.
   session?: GroupedRecordingSession;
+  // Present only when the start opted in to response details and was accepted.
+  details?: ResponseDetailsRecorder;
 }
 
 // Opened only when the originating LTS tab AND its window are both gone at stop time, so the user
@@ -238,6 +255,8 @@ const startKeepalive = () => {
     // Sweep orphaned correlation entries (request started, never completed/errored) so they
     // don't leak. Normal entries are deleted on completion; this is only the un-correlated tail.
     sweepStaleCorrelations();
+    const now = Date.now();
+    activeRecordings.forEach((recording) => recording.details?.sweep(now));
   }, KEEPALIVE_PING_MS);
 };
 
@@ -338,7 +357,9 @@ const onRequestCompleted = (details: chrome.webRequest.WebResponseCacheDetails) 
   const startedAt = takeStartedAt(recording, details.requestId, correlation?.startTime ?? details.timeStamp);
 
   const entry = buildCompletedEntry(details, correlation, nextRequestId());
-  recordEntry(details.tabId, recording, entry, startedAt);
+  recordEntry(details.tabId, recording, entry, startedAt, (recorder, groupId) =>
+    recorder.holdWebRequest(entry, groupId, details.requestId)
+  );
 };
 
 const IGNORED_ERRORS = new Set(["net::ERR_CACHE_MISS", "net::ERR_ABORTED", "net::ERR_BLOCKED_BY_CLIENT"]);
@@ -360,7 +381,9 @@ const onRequestError = (details: chrome.webRequest.WebResponseErrorDetails) => {
   if (IGNORED_ERRORS.has(details.error)) return;
 
   const entry = buildErrorEntry(details, correlation, nextRequestId(), details.error);
-  recordEntry(details.tabId, recording, entry, startedAt);
+  recordEntry(details.tabId, recording, entry, startedAt, (recorder, groupId) =>
+    recorder.holdWebRequest(entry, groupId, details.requestId)
+  );
 };
 
 // Time a webRequest request started, for filing it into a group. Consumes the first-hop stamp; a
@@ -376,8 +399,18 @@ const takeStartedAt = (recording: NetworkRecordingState, requestId: string, fall
  * Single funnel for every captured entry (webRequest and SDK). A grouped recording files the entry by
  * the time it STARTED: a request that started during a pause is dropped here, so it is never stored,
  * delivered or counted. A flat recording stores and delivers it as before.
+ *
+ * A response-details recording files and stores the entry here too, so ids, timing, order and the
+ * manifest are those of a recording without details; only delivery waits in the recorder's
+ * in-order hold, which attaches `_details` on release.
  */
-const recordEntry = (tabId: number, recording: NetworkRecordingState, entry: NetworkHarEntry, startedAt: number) => {
+const recordEntry = (
+  tabId: number,
+  recording: NetworkRecordingState,
+  entry: NetworkHarEntry,
+  startedAt: number,
+  hold?: (recorder: ResponseDetailsRecorder, groupId: string | undefined) => void
+) => {
   let groupId: string | undefined;
   if (recording.session) {
     const filed = recording.session.file(entry._request_id as string, startedAt);
@@ -385,6 +418,10 @@ const recordEntry = (tabId: number, recording: NetworkRecordingState, entry: Net
     groupId = filed;
   }
   recordingEntries.get(tabId)?.push(entry);
+  if (recording.details && hold) {
+    hold(recording.details, groupId);
+    return;
+  }
   deliverEntry(tabId, entry, groupId);
 };
 
@@ -421,7 +458,8 @@ const deliverEntry = (tabId: number, entry: NetworkHarEntry, groupId?: string) =
 export const onNetworkBodyCaptured = (
   tabId: number | undefined,
   payload: SdkNetworkPayload | undefined,
-  frameId?: number
+  frameId?: number,
+  documentUrl?: string
 ) => {
   if (tabId === undefined || !payload) return;
   const recording = activeRecordings.get(tabId);
@@ -434,15 +472,27 @@ export const onNetworkBodyCaptured = (
     return;
   }
 
+  const holdPage = (entry: NetworkHarEntry, startedAt: number) => (
+    recorder: ResponseDetailsRecorder,
+    groupId: string | undefined
+  ) =>
+    recorder.holdPage(entry, groupId, {
+      api: payload.api,
+      key: pairKey(payload.method, payload.url, documentUrl),
+      startedAt,
+      requestBody: payload.requestBodyDetails,
+    });
+
   if (recording.session) {
     const startedAt = resolveSdkStartedAt(payload);
     const filedAt = recording.session.msAgo(resolveSdkStartAge(payload, startedAt));
-    recordEntry(tabId, recording, buildSdkEntry(payload, nextRequestId(), startedAt), filedAt);
+    const entry = buildSdkEntry(payload, nextRequestId(), startedAt);
+    recordEntry(tabId, recording, entry, filedAt, holdPage(entry, startedAt));
     return;
   }
 
   const entry = buildSdkEntry(payload, nextRequestId());
-  recordEntry(tabId, recording, entry, Date.now());
+  recordEntry(tabId, recording, entry, Date.now(), holdPage(entry, resolveSdkStartedAt(payload)));
 };
 
 /** Tell the side panel a recording ended and why, so it can flip to a stopped state with the
@@ -701,7 +751,11 @@ const sendBodyCaptureSignal = (tabId: number, action: string) => {
   const recording = activeRecordings.get(tabId);
   const payload =
     action === EXTENSION_MESSAGES.START_NETWORK_BODY_CAPTURE
-      ? { maxPayloadSize: recording?.config.maxPayloadSize, ignoreMediaResponse: true }
+      ? {
+          maxPayloadSize: recording?.config.maxPayloadSize,
+          ignoreMediaResponse: true,
+          ...(recording?.details ? { responseDetails: recording.details.version } : {}),
+        }
       : undefined;
   // Relayed by the client content script → page (source "requestly:extension").
   chrome.tabs.sendMessage(tabId, { action, payload }).catch(() => {});
@@ -904,6 +958,7 @@ export const startNetworkRecording = async (
   code?: string;
   openedMode?: OpenMode;
   groups?: true;
+  responseDetails?: number;
 }> => {
   // Reject a start while the extension is off, so the UI never says "disabled" with a live
   // recording. Read from the in-memory cache (NOT an await).
@@ -923,6 +978,7 @@ export const startNetworkRecording = async (
   // Grouped recording needs the side panel (Chrome/Edge); Firefox and Safari stay flat. Decided here,
   // synchronously, so the reply can acknowledge it.
   const groupsEnabled = acceptsGroupsOptIn(config, !!sidePanelApi);
+  const responseDetailsVersion = acceptsResponseDetailsOptIn(config, extraHeadersAvailable());
 
   // Incognito is gated by the user's "Allow in Incognito" toggle (chrome://extensions), which is
   // NOT programmatically settable. Reject synchronously (NO await — it would forfeit the
@@ -979,6 +1035,16 @@ export const startNetworkRecording = async (
             })
           : undefined,
       };
+      if (responseDetailsVersion) {
+        state.details = new ResponseDetailsRecorder(responseDetailsVersion, {
+          // A hold timer that outlives this recording (Stop, or a new recording on the tab) delivers nothing.
+          deliver: (entry, groupId) => {
+            if (activeRecordings.get(tabId) === state) deliverEntry(tabId, entry, groupId);
+          },
+          setTimer: (run, ms) => setTimeout(run, ms),
+          clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+        });
+      }
 
       activeRecordings.set(tabId, state);
       recordingEntries.set(tabId, []);
@@ -997,13 +1063,14 @@ export const startNetworkRecording = async (
       }
 
       addWebRequestListeners();
+      if (state.details) addResponseDetailsListeners((id) => activeRecordings.get(id)?.details);
       startKeepalive();
       // Open the panel synchronously in this callback — the LTS sendMessage gesture survives the
       // single tabs.create hop (no await before here), so sidePanel.open() succeeds. The tab is on
       // about:blank, so nothing is loading yet.
       openPanel(tabId);
 
-      resolve(buildStartReply({ targetTabId: tabId, openedMode: openMode, groupsEnabled }));
+      resolve(buildStartReply({ targetTabId: tabId, openedMode: openMode, groupsEnabled, responseDetailsVersion }));
 
       // Now register the body-recorder scripts, THEN navigate the blank tab to the real URL. The
       // await is AFTER openPanel/resolve, so it costs neither the gesture nor the LTS response.
@@ -1109,6 +1176,8 @@ export const stopNetworkRecording = (
     return { success: false, error: `No active recording for tab ${targetTabId}` };
   }
 
+  // Held entries go out first, so they precede the manifest and `complete` and are counted.
+  recording.details?.flush();
   const entries = recordingEntries.get(targetTabId) || [];
 
   if (recording.maxDurationTimer !== undefined) clearTimeout(recording.maxDurationTimer);
@@ -1138,6 +1207,7 @@ export const stopNetworkRecording = (
     // v2: no recordings left — stop injecting the body-recorder content scripts into every browsed tab.
     unregisterBodyRecorderScripts();
   }
+  if (recording.details) onResponseDetailsRecordingEnded();
   stopKeepaliveIfIdle();
 
   // A time-limit stop ends like the user's own Stop. Failures leave the surface and its banner in
@@ -1194,6 +1264,7 @@ export interface NetworkRecordingPanelState {
   // Grouped recordings only. `view` places every entry (view.groups[].requestIds); entries that are
   // in no group were deleted. After Stop, `manifest` stands in for the live view.
   groupsEnabled?: true;
+  responseDetails?: number;
   view?: PanelGroupsView;
   endTime?: number;
   manifest?: GroupsManifest;
@@ -1222,6 +1293,7 @@ export const getNetworkRecordingState = (tabId: number): NetworkRecordingPanelSt
     startTime: recording.startTime,
     url: recording.url,
     ...(recording.session ? { groupsEnabled: true as const, view: recording.session.view() } : {}),
+    ...(recording.details ? { responseDetails: recording.details.version } : {}),
   };
 };
 
@@ -1268,10 +1340,19 @@ export const handleNetworkRecordingOnClientPageLoad = (tab: chrome.tabs.Tab) => 
   openPanel(tab.id);
 };
 
+const anyResponseDetailsRecording = (): boolean =>
+  Array.from(activeRecordings.values()).some((recording) => !!recording.details);
+
+/** After a response-details recording is removed from activeRecordings. */
+const onResponseDetailsRecordingEnded = () => {
+  if (!anyResponseDetailsRecording()) removeResponseDetailsListeners();
+};
+
 const cleanupRecording = (tabId: number) => {
   cancelDisconnectGrace(tabId);
   const recording = activeRecordings.get(tabId);
   let manifest: GroupsManifest | undefined;
+  recording?.details?.flush();
   if (recording) {
     if (recording.maxDurationTimer !== undefined) clearTimeout(recording.maxDurationTimer);
     manifest = recording.session?.finish();
@@ -1287,6 +1368,7 @@ const cleanupRecording = (tabId: number) => {
     removeWebRequestListeners();
     unregisterBodyRecorderScripts(); // no recordings left — stop injecting the body-recorder scripts
   }
+  if (recording?.details) onResponseDetailsRecordingEnded();
   stopKeepaliveIfIdle();
 };
 

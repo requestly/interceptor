@@ -1,4 +1,5 @@
 import { Entry, Header, QueryString } from "har-format";
+import type { RecordedDetails } from "common/networkRecordingProtocol";
 
 /**
  * HAR Entry plus our extensions:
@@ -6,8 +7,9 @@ import { Entry, Header, QueryString } from "har-format";
  * - `_truncated`: per-body cap codes when the SDK page script dropped an over-size / media body
  *   (101 = request too large, 102 = response too large). Lets LTS tell "dropped (too large)"
  *   from a genuinely empty body. Mirrors the web-sdk RQNetworkEventErrorCodes.
+ * - `_details`: response details, only on recordings that opted in; see attachDetails.
  */
-export type NetworkHarEntry = Entry & { _error?: string; _truncated?: number[] };
+export type NetworkHarEntry = Entry & { _error?: string; _truncated?: number[]; _details?: RecordedDetails };
 
 /**
  * Shape posted by the networkBodyRecorder page script (derived from the web-sdk
@@ -35,6 +37,9 @@ export interface SdkNetworkPayload {
   // monotonic clock (performance.timeOrigin + performance.now()), and as epoch ms.
   postedAtHr?: number;
   postedAt?: number;
+  // Response-details recordings only: the non-POST request body copied by requestBodyCapture.js.
+  // Never read by buildSdkEntry.
+  requestBodyDetails?: { text?: string; size: number; truncated?: boolean };
 }
 
 const MAX_SDK_CAPTURE_DELAY_MS = 60_000;
@@ -340,5 +345,14 @@ export const buildSdkEntry = (payload: SdkNetworkPayload, requestId: string, sta
     entry._truncated = payload.errors;
   }
 
+  return entry;
+};
+
+/**
+ * Adds response details to a built entry, as the only change to it. Called when the entry is
+ * released for delivery, never by the builders above.
+ */
+export const attachDetails = (entry: NetworkHarEntry, details: RecordedDetails): NetworkHarEntry => {
+  entry._details = details;
   return entry;
 };
