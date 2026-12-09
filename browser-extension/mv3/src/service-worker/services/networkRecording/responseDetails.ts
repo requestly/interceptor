@@ -67,6 +67,9 @@ export const parseCookieHeader = (value: string | undefined): HarCookie[] => {
 
 const SAME_SITE: Record<string, HarCookie["sameSite"]> = { strict: "Strict", lax: "Lax", none: "None" };
 
+// The ECMAScript Date range; a larger Max-Age is clamped to it, as RFC 6265 does to the latest representable date.
+const MAX_DATE_MS = 8.64e15;
+
 export const parseSetCookie = (value: string, now: number = Date.now()): HarCookie | null => {
   const [pair, ...attributes] = value.split(";");
   if (!pair || !pair.trim()) return null;
@@ -90,7 +93,9 @@ export const parseSetCookie = (value: string, now: number = Date.now()): HarCook
     else if (key === "secure") cookie.secure = true;
     else if (key === "samesite" && SAME_SITE[raw.toLowerCase()]) cookie.sameSite = SAME_SITE[raw.toLowerCase()];
   });
-  if (maxAge !== undefined) cookie.expires = new Date(now + maxAge * 1000).toISOString();
+  if (maxAge !== undefined) {
+    cookie.expires = new Date(Math.min(MAX_DATE_MS, Math.max(-MAX_DATE_MS, now + maxAge * 1000))).toISOString();
+  }
   return cookie;
 };
 

@@ -180,6 +180,12 @@ describe("cookie parsing", () => {
     assert.equal(cookie?.expires, new Date(T0 + 60_000).toISOString());
   });
 
+  it("clamps a Max-Age beyond the Date range instead of throwing", () => {
+    assert.equal(parseSetCookie("a=1; Max-Age=31536000000000", T0)?.expires, "+275760-09-13T00:00:00.000Z");
+    assert.equal(parseSetCookie("a=1; Max-Age=-31536000000000", T0)?.expires, "-271821-04-20T00:00:00.000Z");
+    assert.equal(responseCookies([{ name: "Set-Cookie", value: "a=1; Max-Age=31536000000000" }], T0).length, 1);
+  });
+
   it("normalises SameSite casing and drops unknown values", () => {
     assert.equal(parseSetCookie("a=1; samesite=STRICT")?.sameSite, "Strict");
     assert.equal(parseSetCookie("a=1; SameSite=none")?.sameSite, "None");
