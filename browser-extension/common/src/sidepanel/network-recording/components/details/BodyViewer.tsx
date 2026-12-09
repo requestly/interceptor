@@ -167,7 +167,6 @@ const BodyViewer: React.FC<BodyViewerProps> = ({ label, view, fallback }) => {
               basicSetup={false}
               editable={false}
               readOnly
-              maxHeight="150px"
               extensions={extensions}
             />
           </div>
