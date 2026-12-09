@@ -64,6 +64,19 @@ export const acceptsResponseDetailsOptIn = (
 export const buildMetadataCapabilities = (extraHeadersAvailable: boolean) =>
   extraHeadersAvailable ? { capabilities: { [CAPABILITY_RESPONSE_DETAILS]: RESPONSE_DETAILS_VERSION } } : {};
 
+/** The `getExtensionMetadata` reply; the same shape whether or not the state reads succeeded. */
+export const buildMetadataReply = (
+  base: { name: string; version: string; isExtensionEnabled: boolean; incognitoAllowed: boolean },
+  extraHeadersAvailable: boolean
+) => ({ ...base, ...buildMetadataCapabilities(extraHeadersAvailable) });
+
+/** The START payload sent to the page's body recorder; `responseDetails` only for a details recording. */
+export const buildBodyCaptureStartPayload = (maxPayloadSize: number | undefined, responseDetailsVersion?: number) => ({
+  maxPayloadSize,
+  ignoreMediaResponse: true,
+  ...(responseDetailsVersion >= 1 ? { responseDetails: responseDetailsVersion } : {}),
+});
+
 /**
  * The START reply. `groups: true` and `responseDetails: <v>` appear only when that opt-in was
  * accepted; otherwise it is byte-identical to today's.

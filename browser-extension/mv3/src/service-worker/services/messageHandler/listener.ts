@@ -51,7 +51,7 @@ import {
   deleteNetworkRecordingRequests,
   undoNetworkRecordingOperation,
 } from "../networkRecording";
-import { buildMetadataCapabilities } from "../networkRecording/groupsPort";
+import { buildMetadataReply } from "../networkRecording/groupsPort";
 import { extraHeadersAvailable } from "../networkRecording/responseDetailsListeners";
 
 const toIdList = (value: unknown): string[] =>
@@ -65,22 +65,30 @@ export const initExternalMessageListener = () => {
         // expose it so LTS can gate the "Incognito window" option before a start.
         Promise.all([isExtensionEnabled(), refreshIncognitoAllowedCache()])
           .then(([enabled, incognitoAllowed]) => {
-            sendResponse({
-              name: chrome.runtime.getManifest().name,
-              version: chrome.runtime.getManifest().version,
-              isExtensionEnabled: enabled,
-              incognitoAllowed,
-              ...buildMetadataCapabilities(extraHeadersAvailable()),
-            });
+            sendResponse(
+              buildMetadataReply(
+                {
+                  name: chrome.runtime.getManifest().name,
+                  version: chrome.runtime.getManifest().version,
+                  isExtensionEnabled: enabled,
+                  incognitoAllowed,
+                },
+                extraHeadersAvailable()
+              )
+            );
           })
           .catch(() => {
-            sendResponse({
-              name: chrome.runtime.getManifest().name,
-              version: chrome.runtime.getManifest().version,
-              isExtensionEnabled: false,
-              incognitoAllowed: false,
-              ...buildMetadataCapabilities(extraHeadersAvailable()),
-            });
+            sendResponse(
+              buildMetadataReply(
+                {
+                  name: chrome.runtime.getManifest().name,
+                  version: chrome.runtime.getManifest().version,
+                  isExtensionEnabled: false,
+                  incognitoAllowed: false,
+                },
+                extraHeadersAvailable()
+              )
+            );
           });
         return true;
 

@@ -738,3 +738,17 @@ export class ResponseDetailsRecorder {
     return details;
   }
 }
+
+interface BodyRecorderUser {
+  details?: unknown;
+  config: { recordAjax?: boolean };
+}
+
+/** The body-recorder registration's files: the request body copier only while a details recording records ajax. */
+export const bodyRecorderScriptFiles = (recordings: Iterable<BodyRecorderUser>): string[] => [
+  "libs/requestly-web-sdk.js",
+  ...(Array.from(recordings).some((r) => !!r.details && r.config.recordAjax !== false)
+    ? ["page-scripts/requestBodyCapture.ps.js"]
+    : []),
+  "page-scripts/networkBodyRecorder.ps.js",
+];

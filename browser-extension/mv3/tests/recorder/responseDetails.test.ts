@@ -31,8 +31,10 @@ import {
 } from "../../src/service-worker/services/networkRecording/responseDetails";
 import {
   acceptsResponseDetailsOptIn,
+  buildBodyCaptureStartPayload,
   buildCompleteMessages,
   buildMetadataCapabilities,
+  buildMetadataReply,
   buildStartReply,
 } from "../../src/service-worker/services/networkRecording/groupsPort";
 import { GroupedRecordingSession } from "../../src/service-worker/services/networkRecording/groupedSession";
@@ -709,10 +711,121 @@ describe("START opt-in", () => {
   });
 });
 
+describe("START page payload", () => {
+  it("carries responseDetails only for an accepted recording; otherwise it is today's payload", () => {
+    assert.equal(
+      JSON.stringify(buildBodyCaptureStartPayload(50 * 1024 * 1024)),
+      JSON.stringify({ maxPayloadSize: 50 * 1024 * 1024, ignoreMediaResponse: true })
+    );
+    assert.equal(
+      JSON.stringify(buildBodyCaptureStartPayload(10, 0)),
+      JSON.stringify({ maxPayloadSize: 10, ignoreMediaResponse: true })
+    );
+    assert.deepEqual(buildBodyCaptureStartPayload(10, 1), {
+      maxPayloadSize: 10,
+      ignoreMediaResponse: true,
+      responseDetails: 1,
+    });
+  });
+});
+
 describe("metadata", () => {
   it("advertises capabilities.responseDetails: 1 only where supported", () => {
     assert.deepEqual(buildMetadataCapabilities(true), { capabilities: { responseDetails: 1 } });
     assert.deepEqual(buildMetadataCapabilities(false), {});
+  });
+
+  it("carries the capability in both the success and the failure reply, after today's keys", () => {
+    const success = { name: "Requestly", version: "26.12.1", isExtensionEnabled: true, incognitoAllowed: true };
+    const failure = { name: "Requestly", version: "26.12.1", isExtensionEnabled: false, incognitoAllowed: false };
+    [success, failure].forEach((base) => {
+      assert.equal(
+        JSON.stringify(buildMetadataReply(base, true)),
+        JSON.stringify({ ...base, capabilities: { responseDetails: 1 } })
+      );
+      assert.equal(JSON.stringify(buildMetadataReply(base, false)), JSON.stringify(base));
+    });
+  });
+});
+
+// --- Non-POST request bodies, from the page payload to _details --------------------------------------
+
+describe("captured request bodies", () => {
+  // index.ts passes the payload's copy to the recorder as-is.
+  const putCapture = (payload: SdkNetworkPayload) => ({
+    ...pageCapture(payload),
+    requestBody: payload.requestBodyDetails,
+  });
+  const putPayload = (
+    requestBodyDetails?: SdkNetworkPayload["requestBodyDetails"],
+    extra: Partial<SdkNetworkPayload> = {}
+  ) =>
+    sdkPayload({
+      api: "xmlhttprequest",
+      method: "PUT",
+      url: "https://app.test/api/items/1",
+      requestData: { q: "1" },
+      ...(requestBodyDetails ? { requestBodyDetails } : {}),
+      ...extra,
+    });
+
+  it("the base entry ignores the copy (I1)", () => {
+    const withCopy = buildSdkEntry(putPayload({ text: '{"name":"x"}', size: 12 }), "e");
+    const without = buildSdkEntry(putPayload(), "e");
+    assert.equal(JSON.stringify(withCopy), JSON.stringify(without));
+  });
+
+  it("a non-POST page capture gets _details.request.body from the copy; postData keeps today's value", () => {
+    const { recorder, delivered } = makeRecorder();
+    const payload = putPayload({ text: '{"name":"x"}', size: 12 });
+    const entry = buildSdkEntry(payload, "e");
+    const postData = JSON.stringify(entry.request.postData);
+    recorder.holdPage(entry, undefined, putCapture(payload));
+    advance(1500);
+    assert.deepEqual(asV1(delivered[0]).request.body, {
+      state: "captured",
+      mimeType: "application/json",
+      size: 12,
+      text: '{"name":"x"}',
+    });
+    assert.equal(JSON.stringify(delivered[0].request.postData), postData);
+  });
+
+  it("a copy over 2 MB is too-large with its size and no text; no copy is not-captured", () => {
+    const { recorder, delivered } = makeRecorder();
+    const big = putPayload({ size: REQUEST_BODY_TEXT_CAP + 5, truncated: true });
+    recorder.holdPage(buildSdkEntry(big, "big"), undefined, putCapture(big));
+    const none = putPayload();
+    recorder.holdPage(buildSdkEntry(none, "none"), undefined, putCapture(none));
+    recorder.flush();
+    assert.deepEqual(asV1(delivered[0]).request.body, {
+      state: "too-large",
+      mimeType: "application/json",
+      size: REQUEST_BODY_TEXT_CAP + 5,
+    });
+    assert.equal(asV1(delivered[1]).request.body.state, "not-captured");
+  });
+
+  it("a redirected PUT carries the copy on redirects[0]; a 307 keeps it on the final request", () => {
+    const { recorder, delivered } = makeRecorder();
+    const side = { method: "PUT", url: "https://app.test/api/items/1", timeStamp: clock - 100 };
+    recorder.onBeforeRequest(sideRequest("9", side));
+    recorder.onBeforeRedirect({
+      ...sideRequest("9", side),
+      statusCode: 307,
+      statusLine: "HTTP/1.1 307 Temporary Redirect",
+      responseHeaders: [{ name: "Location", value: "/api/items/1/v2" }],
+      redirectUrl: "https://app.test/api/items/1/v2",
+    });
+    recorder.onBeforeRequest(sideRequest("9", { method: "PUT", url: "https://app.test/api/items/1/v2" }));
+    completeSide(recorder, "9", { method: "PUT", url: "https://app.test/api/items/1/v2" });
+    const payload = putPayload({ text: "a=1", size: 3 }, { responseURL: "https://app.test/api/items/1/v2" });
+    recorder.holdPage(buildSdkEntry(payload, "r"), undefined, putCapture(payload));
+    const details = asV1(delivered[0]);
+    assert.equal(details.paired, true);
+    assert.equal(details.redirects[0].request.body.text, "a=1");
+    assert.equal(details.request.url, "https://app.test/api/items/1/v2");
+    assert.equal(details.request.body.text, "a=1");
   });
 });
 
@@ -760,7 +873,12 @@ const runRecording = (flagged: boolean, grouped: boolean) => {
 
   const page = (payload: SdkNetworkPayload) => {
     const startedAt = resolveSdkStartedAt(payload);
-    const capture = { api: payload.api, key: pairKey(payload.method, payload.url), startedAt };
+    const capture = {
+      api: payload.api,
+      key: pairKey(payload.method, payload.url),
+      startedAt,
+      requestBody: payload.requestBodyDetails,
+    };
     if (session) {
       const entry = buildSdkEntry(payload, nextId(), startedAt);
       record(entry, session.msAgo(resolveSdkStartAge(payload, startedAt, clock, clock - T0)), (r, g) =>
@@ -808,6 +926,15 @@ const script = (flagged: boolean, grouped: boolean, stopWhileHeld = false) => {
   run.webRequest("w1", "https://app.test/a.js");
   if (!stopWhileHeld) advance(1500);
   advance(200);
+  // The page script sends the body copy only when START asked for details.
+  run.page(
+    sdkPayload({
+      method: "PUT",
+      url: "https://app.test/api/items/1",
+      ...(flagged ? { requestBodyDetails: { text: '{"name":"x"}', size: 12 } } : {}),
+    })
+  );
+  advance(100);
   run.page(sdkPayload({ method: "GET", url: "https://app.test/api/user/profile", requestData: undefined }));
   advance(stopWhileHeld ? 300 : 1600);
   const summary = run.stop();
@@ -825,6 +952,8 @@ describe("invariant I1", () => {
       timers = [];
       const flagged = script(true, grouped);
       assert.ok(flagged.panel.every(({ entry }) => entry._details !== undefined));
+      assert.equal(flagged.port.filter((m) => m.type === "entry").length, 4);
+      assert.equal(asV1(flagged.panel[2].entry).request.body.text, '{"name":"x"}');
       assert.deepEqual(stripDetails(flagged.port), stripDetails(plain.port));
       assert.deepEqual(stripDetails(flagged.panel), stripDetails(plain.panel));
       assert.deepEqual(flagged.summary, plain.summary);
@@ -837,12 +966,12 @@ describe("invariant I1", () => {
       const flagged = script(true, grouped, true);
       const types = flagged.port.map((m) => m.type);
       assert.equal(types[types.length - 1], "complete");
-      assert.equal(types.filter((t) => t === "entry").length, 3);
+      assert.equal(types.filter((t) => t === "entry").length, 4);
       assert.ok(types.lastIndexOf("entry") < types.indexOf("complete"));
-      assert.equal(flagged.summary.totalCount, 3);
+      assert.equal(flagged.summary.totalCount, 4);
       if (grouped) {
         const manifest = flagged.summary.manifest!;
-        assert.equal(manifest.groups[0].requestIds.length, 3);
+        assert.equal(manifest.groups[0].requestIds.length, 4);
       }
       assert.deepEqual(stripDetails(flagged.port), stripDetails(plain.port));
       assert.deepEqual(flagged.summary, plain.summary);

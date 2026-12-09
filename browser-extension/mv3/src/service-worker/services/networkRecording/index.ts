@@ -20,11 +20,12 @@ import type { StopReason } from "./stopPolicy";
 import {
   acceptsGroupsOptIn,
   acceptsResponseDetailsOptIn,
+  buildBodyCaptureStartPayload,
   buildCompleteMessages,
   buildStartReply,
   buildSubscribeMessages,
 } from "./groupsPort";
-import { pairKey, ResponseDetailsRecorder } from "./responseDetails";
+import { bodyRecorderScriptFiles, pairKey, ResponseDetailsRecorder } from "./responseDetails";
 import {
   addResponseDetailsListeners,
   extraHeadersAvailable,
@@ -711,12 +712,24 @@ export const initNetworkRecordingPort = () => {
 // guaranteed evaluated before the recorder reads the global `Requestly`.
 const BODY_RECORDER_SCRIPT_ID = "network-recording-body-recorder";
 
+// The files are read from activeRecordings after each await, so the last call to land matches the
+// recordings active by then: the request body copier joins on the first details start and leaves on
+// the last details stop. False when nothing is registered.
+const updateBodyRecorderFiles = async (): Promise<boolean> => {
+  const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [BODY_RECORDER_SCRIPT_ID] });
+  if (!existing.length) return false;
+  const js = bodyRecorderScriptFiles(activeRecordings.values());
+  if (existing[0].js?.join() !== js.join()) {
+    await chrome.scripting.updateContentScripts([{ id: BODY_RECORDER_SCRIPT_ID, js }]);
+  }
+  return true;
+};
+
 // Registered while ≥1 recording with recordAjax !== false is active. Idempotent: getRegistered →
 // register only the missing ids, so a second concurrent recording doesn't double-register.
 const registerBodyRecorderScripts = async () => {
   try {
-    const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [BODY_RECORDER_SCRIPT_ID] });
-    if (existing.length) return; // already registered (another concurrent recording)
+    if (await updateBodyRecorderFiles()) return; // already registered (another concurrent recording)
     // ONE registration with both files in order: the UMD MUST evaluate before the recorder reads the
     // global `Requestly`. Multiple files in a single RegisteredContentScript.js array run in array
     // order, in the same injection — so this guarantees Requestly is defined when the recorder runs.
@@ -725,7 +738,7 @@ const registerBodyRecorderScripts = async () => {
     await chrome.scripting.registerContentScripts([
       {
         id: BODY_RECORDER_SCRIPT_ID,
-        js: ["libs/requestly-web-sdk.js", "page-scripts/networkBodyRecorder.ps.js"],
+        js: bodyRecorderScriptFiles(activeRecordings.values()),
         world: "MAIN",
         runAt: "document_start",
         matches: ["http://*/*", "https://*/*"],
@@ -751,11 +764,7 @@ const sendBodyCaptureSignal = (tabId: number, action: string) => {
   const recording = activeRecordings.get(tabId);
   const payload =
     action === EXTENSION_MESSAGES.START_NETWORK_BODY_CAPTURE
-      ? {
-          maxPayloadSize: recording?.config.maxPayloadSize,
-          ignoreMediaResponse: true,
-          ...(recording?.details ? { responseDetails: recording.details.version } : {}),
-        }
+      ? buildBodyCaptureStartPayload(recording?.config.maxPayloadSize, recording?.details?.version)
       : undefined;
   // Relayed by the client content script → page (source "requestly:extension").
   chrome.tabs.sendMessage(tabId, { action, payload }).catch(() => {});
@@ -1346,6 +1355,7 @@ const anyResponseDetailsRecording = (): boolean =>
 /** After a response-details recording is removed from activeRecordings. */
 const onResponseDetailsRecordingEnded = () => {
   if (!anyResponseDetailsRecording()) removeResponseDetailsListeners();
+  if (activeRecordings.size > 0) updateBodyRecorderFiles().catch(() => {});
 };
 
 const cleanupRecording = (tabId: number) => {
