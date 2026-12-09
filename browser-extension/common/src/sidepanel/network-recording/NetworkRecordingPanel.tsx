@@ -2,6 +2,9 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { NetworkEntry } from "./types";
 import NetworkEventRow from "./components/NetworkEventRow";
 import FilterBar from "./components/FilterBar";
+import ChainedRows from "./components/details/ChainedRows";
+import { DetailsTab } from "./components/details/DetailsTabs";
+import "./grouped.css";
 
 // Maps the HAR _resourceType (DevTools enum) to the short label shown in the list.
 const RESOURCE_TYPE_DISPLAY: Record<string, string> = {
@@ -53,7 +56,7 @@ export const STOP_BANNERS: Partial<Record<StopReason, { icon: string; text: stri
   },
 };
 
-const NetworkRecordingPanel: React.FC = () => {
+const NetworkRecordingPanel: React.FC<{ responseDetails?: number }> = ({ responseDetails }) => {
   const [entries, setEntries] = useState<NetworkEntry[]>([]);
   const [filter, setFilter] = useState({ text: "", method: "ALL" });
   const [recordingStartTime, setRecordingStartTime] = useState<number>(Date.now());
@@ -63,6 +66,9 @@ const NetworkRecordingPanel: React.FC = () => {
   const [targetUrl, setTargetUrl] = useState("");
   const currentTabIdRef = useRef<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const [openRowKey, setOpenRowKey] = useState<string | null>(null);
+  const [detailsTab, setDetailsTab] = useState<DetailsTab>("response");
+  const detailsEnabled = (responseDetails ?? 0) >= 1;
 
   useEffect(() => {
     const init = async () => {
@@ -213,16 +219,29 @@ const NetworkRecordingPanel: React.FC = () => {
       <FilterBar filter={filter} onFilterChange={setFilter} />
 
       <div className="request-list" ref={listRef} onScroll={handleListScroll}>
-        {filteredEntries.map((entry) => (
-          <NetworkEventRow
-            key={entry._request_id as string}
-            entry={entry}
-            typeDisplay={
-              RESOURCE_TYPE_DISPLAY[entry._resourceType as string] || (entry._resourceType as string) || "other"
-            }
-            formatSize={formatSize}
-          />
-        ))}
+        {filteredEntries.map((entry) => {
+          const id = entry._request_id as string;
+          const typeDisplay =
+            RESOURCE_TYPE_DISPLAY[entry._resourceType as string] || (entry._resourceType as string) || "other";
+          if (!detailsEnabled) {
+            return <NetworkEventRow key={id} entry={entry} typeDisplay={typeDisplay} formatSize={formatSize} />;
+          }
+          return (
+            <div key={id} className="gp-scope">
+              <ChainedRows
+                entry={entry}
+                requestId={id}
+                openKey={openRowKey}
+                tab={detailsTab}
+                onTabChange={setDetailsTab}
+                onOpenKeyChange={setOpenRowKey}
+                renderEntryRow={(toggle) => (
+                  <NetworkEventRow entry={entry} typeDisplay={typeDisplay} formatSize={formatSize} toggle={toggle} />
+                )}
+              />
+            </div>
+          );
+        })}
         {filteredEntries.length === 0 && (
           <div className="empty-state">
             {entries.length === 0 ? "Waiting for network requests..." : "No requests match the current filter"}
