@@ -4,7 +4,7 @@ import { pathLabel, RedirectTarget } from "../../detailsModel";
 const RedirectLink: React.FC<{ target: RedirectTarget; onOpen: (index: number) => void }> = ({ target, onOpen }) => {
   const tipId = useId();
   return (
-    <div className="gp-dempty">
+    <div className="gp-dempty gp-dempty--redirect">
       No body. Redirects to{" "}
       <span className="gp-redirect">
         <button

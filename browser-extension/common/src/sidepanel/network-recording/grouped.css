@@ -1200,9 +1200,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-.gp-redirect {
+.gp-dempty--redirect {
   position: relative;
-  display: inline-block;
+}
+
+.gp-redirect {
+  display: inline;
 }
 
 .gp-redirect-link {
@@ -1217,7 +1220,7 @@
   left: 0;
   bottom: calc(100% + 4px);
   z-index: 10;
-  max-width: 260px;
+  max-width: 100%;
   padding: 6px 8px;
   background: #0b0b0c;
   border: 1px solid var(--gp-menu-border);
