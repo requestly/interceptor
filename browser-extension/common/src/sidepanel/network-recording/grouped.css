@@ -1037,6 +1037,7 @@
 
 .gp-details {
   padding: 2px var(--gp-pad) 8px 31px;
+  background: var(--gp-surface);
   border-bottom: 1px solid var(--gp-line);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 11.25px;
