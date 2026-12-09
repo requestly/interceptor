@@ -419,6 +419,7 @@ const Editor: React.FC<EditorProps> = ({
     <>
       {!hideToolbar && toolbar}
       <ResizableBox
+        className={isResizable ? "code-editor-resizable" : undefined}
         height={editorHeight}
         width={Infinity}
         onResize={handleResize}
