@@ -34,11 +34,17 @@ interface NetworkEventRowProps {
   typeDisplay: string;
   formatSize: (bytes: number | undefined) => string;
   toggle?: RowToggle;
+  status?: number;
 }
 
-const NetworkEventRow: React.FC<NetworkEventRowProps> = ({ entry, typeDisplay, formatSize, toggle }) => {
+const NetworkEventRow: React.FC<NetworkEventRowProps> = ({
+  entry,
+  typeDisplay,
+  formatSize,
+  toggle,
+  status = entry.response.status,
+}) => {
   const { method, url } = entry.request;
-  const { status } = entry.response;
   const error = (entry as { _error?: string })._error;
   const isError = !!error;
   const { host, path } = splitUrl(url);

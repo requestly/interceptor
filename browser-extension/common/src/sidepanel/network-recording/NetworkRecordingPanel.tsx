@@ -235,8 +235,14 @@ const NetworkRecordingPanel: React.FC<{ responseDetails?: number }> = ({ respons
                 tab={detailsTab}
                 onTabChange={setDetailsTab}
                 onOpenKeyChange={setOpenRowKey}
-                renderEntryRow={(toggle) => (
-                  <NetworkEventRow entry={entry} typeDisplay={typeDisplay} formatSize={formatSize} toggle={toggle} />
+                renderEntryRow={(toggle, status) => (
+                  <NetworkEventRow
+                    entry={entry}
+                    typeDisplay={typeDisplay}
+                    formatSize={formatSize}
+                    toggle={toggle}
+                    status={status}
+                  />
                 )}
               />
             </div>
