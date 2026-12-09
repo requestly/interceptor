@@ -106,6 +106,6 @@ export const sourceGroupIds = (
   return new Set(groups.filter((g) => g.requestIds.some((id) => ids.has(id))).map((g) => g.id));
 };
 
-/** After a new group is created the other groups fold away, so the list leads with the step being named. */
+/** After a new group is created the other groups fold away, so the list leads with the new step. */
 export const collapseAllBut = (groupIds: string[], keepId: string): Set<string> =>
   new Set(groupIds.filter((id) => id !== keepId));

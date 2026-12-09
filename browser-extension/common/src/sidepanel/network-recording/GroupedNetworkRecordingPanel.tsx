@@ -95,7 +95,6 @@ const GroupedNetworkRecordingPanel: React.FC<{ initial: GroupedPanelInitialState
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editorKey, setEditorKey] = useState(0);
   const [undo, setUndo] = useState<UndoState | null>(null);
   const [flashIds, setFlashIds] = useState<Set<string>>(new Set());
   const [openRowKey, setOpenRowKey] = useState<string | null>(null);
@@ -255,9 +254,6 @@ const GroupedNetworkRecordingPanel: React.FC<{ initial: GroupedPanelInitialState
         result.groupId
       )
     );
-    setEditingId(result.groupId);
-    // A new key remounts the editor so it takes focus.
-    setEditorKey((key) => key + 1);
   };
 
   const handleRename = async (groupId: string, name: string): Promise<GroupNameRejection | null> => {
@@ -471,7 +467,6 @@ const GroupedNetworkRecordingPanel: React.FC<{ initial: GroupedPanelInitialState
                 active={isActive}
                 paused={paused}
                 editing={editingId === group.id}
-                editorKey={editorKey}
                 readOnly={!isRecording}
                 otherNames={groups.filter((g) => g.id !== group.id).map((g) => g.name)}
                 checkbox={
