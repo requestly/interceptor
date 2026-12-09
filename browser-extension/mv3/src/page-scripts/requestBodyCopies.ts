@@ -1,3 +1,5 @@
+import { utf8ByteLength } from "common/networkRecordingProtocol";
+
 // Copies of non-POST request bodies, taken when the page sends them, for the body recorder to read
 // when the SDK reports the call. Calls are matched by method and URL, like FetchStarts: once a key
 // has had two calls in flight with different bodies, none of those calls answers.
@@ -24,8 +26,10 @@ const SLOT_TTL_MS = 60 * 1000;
 export const shouldCopyRequestBody = (method: string): boolean =>
   !["GET", "HEAD", "POST"].includes(String(method || "GET").toUpperCase());
 
-export const copyFromText = (text: string): RequestBodyCopy =>
-  text.length > REQUEST_BODY_COPY_CAP ? { size: text.length, truncated: true } : { text, size: text.length };
+export const copyFromText = (text: string): RequestBodyCopy => {
+  const size = utf8ByteLength(text);
+  return size > REQUEST_BODY_COPY_CAP ? { size, truncated: true } : { text, size };
+};
 
 const sameCopy = (a?: RequestBodyCopy, b?: RequestBodyCopy): boolean =>
   !!a && !!b && a.size === b.size && a.text === b.text && !!a.truncated === !!b.truncated;
@@ -82,6 +86,10 @@ export class RequestBodyCopies {
     this.closed = true;
     this.slots.splice(0);
     this.textChars = 0;
+  }
+
+  get isClosed(): boolean {
+    return this.closed;
   }
 
   get size(): number {

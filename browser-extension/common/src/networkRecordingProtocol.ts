@@ -146,6 +146,21 @@ export type SimpleResult = { ok: true } | { ok: false; reason: GroupCommandFailu
 export const CAPABILITY_RESPONSE_DETAILS = "responseDetails";
 export const RESPONSE_DETAILS_VERSION = 1;
 
+/** UTF-8 byte length of `text`, as TextEncoder would encode it, without allocating the bytes. */
+export const utf8ByteLength = (text: string): number => {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code < 0xdc00 && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      bytes += 4;
+      i += 1;
+    } else bytes += 3;
+  }
+  return bytes;
+};
+
 export interface HarHeader {
   name: string;
   value: string;
@@ -169,7 +184,7 @@ export interface BodyInfo {
   state: BodyState;
   /** "" when unknown. */
   mimeType: string;
-  /** UTF-16 length of the body text as recorded; for "too-large", the length that went over the cap; -1 unknown. */
+  /** UTF-8 byte length of the body as recorded; for "too-large", the size that went over the cap; -1 unknown. */
   size: number;
   /** Request bodies of non-POST page captures only. Response text stays in entry.response.content.text. */
   text?: string;

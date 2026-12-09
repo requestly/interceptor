@@ -340,10 +340,13 @@ describe("pairing", () => {
     const { recorder, delivered } = makeRecorder();
     recorder.onBeforeRequest(sideRequest("1", { timeStamp: clock - 120 }));
     const payload = sdkPayload();
-    recorder.holdPage(buildSdkEntry(payload, "e1"), undefined, pageCapture(payload));
+    const entry = buildSdkEntry(payload, "e1");
+    recorder.holdPage(entry, undefined, pageCapture(payload));
     assert.equal(delivered.length, 0);
+    assert.equal(recorder.isHeld(entry), true);
     advance(200);
     completeSide(recorder, "1");
+    assert.equal(recorder.isHeld(entry), false);
     assert.equal(delivered.length, 1);
     assert.equal(asV1(delivered[0]).paired, true);
   });
@@ -638,6 +641,14 @@ describe("caps", () => {
     assert.deepEqual(capped.request.body, { state: "too-large", mimeType: "", size: REQUEST_BODY_TEXT_CAP + 1 });
   });
 
+  it("measures the 2 MB body cap in UTF-8 bytes, not UTF-16 units", () => {
+    const details = base();
+    const text = "界".repeat(Math.floor(REQUEST_BODY_TEXT_CAP / 3) + 1);
+    details.request.body = { state: "captured", mimeType: "", size: text.length * 3, text };
+    const capped = capDetails(details);
+    assert.deepEqual(capped.request.body, { state: "too-large", mimeType: "", size: text.length * 3 });
+  });
+
   it("leaves a small object untouched, without truncated", () => {
     assert.equal(capDetails(base()).truncated, undefined);
   });
@@ -917,7 +928,7 @@ describe("webRequest request bodies", () => {
       { method: "PUT", contentType: "application/json" }
     );
     const body = asV1(delivered[0]).request.body;
-    assert.deepEqual(body, { state: "captured", mimeType: "application/json", size: 14, text: '{"name":"zoë"}' });
+    assert.deepEqual(body, { state: "captured", mimeType: "application/json", size: 15, text: '{"name":"zoë"}' });
   });
 
   it("invalid UTF-8 or control bytes are binary, without text", () => {
@@ -963,6 +974,13 @@ describe("webRequest request bodies", () => {
       ["not-captured", "not-captured", "not-captured", "empty"]
     );
     assert.ok(delivered.slice(0, 3).every((e) => asV1(e).request.body.text === undefined));
+  });
+
+  it("a multipart form POST is not-captured with its own content type, not rebuilt as urlencoded", () => {
+    const { recorder, delivered } = makeRecorder();
+    const multipart = "multipart/form-data; boundary=----x";
+    navigation(recorder, "m", { formData: { file: ["photo.png"], a: ["1"] } }, { contentType: multipart });
+    assert.deepEqual(asV1(delivered[0]).request.body, { state: "not-captured", mimeType: multipart, size: -1 });
   });
 
   it("GET is unchanged: empty, whatever the event carries", () => {

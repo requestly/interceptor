@@ -8,6 +8,7 @@ import {
 } from "../../src/page-scripts/requestBodyCopies";
 import { fetchCallKey, fetchStartKey } from "../../src/page-scripts/fetchStarts";
 import { bodyRecorderScriptFiles } from "../../src/service-worker/services/networkRecording/responseDetails";
+import { utf8ByteLength } from "common/networkRecordingProtocol";
 
 const make = () => {
   let clock = 0;
@@ -35,6 +36,19 @@ describe("request body copies", () => {
       size: REQUEST_BODY_COPY_CAP + 1,
       truncated: true,
     });
+  });
+
+  it("measures the cap and the size in UTF-8 bytes", () => {
+    assert.deepEqual(copyFromText("zoë"), { text: "zoë", size: 4 });
+    const cjk = "界".repeat(Math.floor(REQUEST_BODY_COPY_CAP / 3) + 1);
+    assert.ok(cjk.length < REQUEST_BODY_COPY_CAP);
+    assert.deepEqual(copyFromText(cjk), { size: cjk.length * 3, truncated: true });
+  });
+
+  it("counts UTF-8 bytes as TextEncoder does", () => {
+    ["", "ascii", "zoë", "界", "😀 a", "\uD83D", "x\uDE00y", "é é"].forEach((text) =>
+      assert.equal(utf8ByteLength(text), new TextEncoder().encode(text).length, JSON.stringify(text))
+    );
   });
 
   it("gives a lone call's copy to its report, once", () => {
@@ -108,7 +122,9 @@ describe("request body copies", () => {
   it("keeps nothing once closed", () => {
     const { copies } = make();
     copies.begin(K).settle(copyFromText("before"));
+    assert.equal(copies.isClosed, false);
     copies.close();
+    assert.equal(copies.isClosed, true);
     assert.equal(copies.size, 0);
     copies.begin(K).settle(copyFromText("after"));
     assert.equal(copies.size, 0);

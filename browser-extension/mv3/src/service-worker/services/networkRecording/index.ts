@@ -638,7 +638,8 @@ const removePortFromAllSubscriptions = (port: chrome.runtime.Port) => {
  * LTS connects a long-lived port (`network-recording`) and subscribes to a target tab.
  * On subscribe we ack, synchronously backfill the buffer (entries from t=0), then register
  * the port for live entries. Because the backfill is synchronous (no await), no live
- * onCompleted can interleave, so there is no gap or duplicate.
+ * onCompleted can interleave, so there is no gap or duplicate. Entries still held for their
+ * details are left out of the backfill; they reach the port live, with `_details`, on release.
  */
 export const initNetworkRecordingPort = () => {
   // Defensive: on SW startup activeRecordings is always empty (no rehydration), so any body-recorder
@@ -674,7 +675,9 @@ export const initNetworkRecordingPort = () => {
         // Ack, backfill, then (grouped only) state and the analytics backlog, then register — all
         // synchronous, no await in between. A recording that already ended is followed by its
         // manifest and `complete`, and the port is not registered since nothing else will follow.
-        const entries = recordingEntries.get(tabId) || [];
+        const buffered = recordingEntries.get(tabId) || [];
+        const held = recording?.details;
+        const entries = held ? buffered.filter((entry) => !held.isHeld(entry)) : buffered;
         const messages = recording?.session
           ? recording.session.subscribeMessages(entries)
           : buildSubscribeMessages({

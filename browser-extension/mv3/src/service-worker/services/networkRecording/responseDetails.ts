@@ -6,6 +6,7 @@ import {
   RecordedDetailsV1,
   RedirectHop,
   RESPONSE_DETAILS_VERSION,
+  utf8ByteLength,
 } from "common/networkRecordingProtocol";
 import { attachDetails, NetworkHarEntry } from "./harBuilder";
 
@@ -147,7 +148,7 @@ export const pageRequestBody = (entry: NetworkHarEntry, captured: CapturedReques
   if (method.toUpperCase() === "POST") {
     if ((entry._truncated || []).includes(REQUEST_TOO_LARGE)) return { state: "too-large", mimeType, size: -1 };
     const text = entry.request.postData?.text;
-    return text ? { state: "captured", mimeType, size: text.length } : emptyBody(mimeType);
+    return text ? { state: "captured", mimeType, size: utf8ByteLength(text) } : emptyBody(mimeType);
   }
   if (!captured || typeof captured.size !== "number") return { state: "not-captured", mimeType, size: -1 };
   if (captured.truncated || captured.size > REQUEST_BODY_TEXT_CAP || typeof captured.text !== "string") {
@@ -156,7 +157,7 @@ export const pageRequestBody = (entry: NetworkHarEntry, captured: CapturedReques
       : { state: "too-large", mimeType, size: captured.size };
   }
   if (captured.text === "") return emptyBody(mimeType);
-  return { state: "captured", mimeType, size: captured.text.length, text: captured.text };
+  return { state: "captured", mimeType, size: utf8ByteLength(captured.text), text: captured.text };
 };
 
 /** `chrome.webRequest` request body, as `onBeforeRequest` reports it with `requestBody`. */
@@ -171,13 +172,12 @@ export type WebRequestBodyCopy = Omit<BodyInfo, "mimeType"> & { mimeType?: strin
 
 const FORM_MIME = "application/x-www-form-urlencoded";
 const BINARY_CONTROL = /[\u0000-\u0008\u000B\u000E-\u001F\u007F]/;
-// A UTF-8 body over three bytes per UTF-16 unit of the cap cannot decode to text under the cap.
-const MAX_DECODED_BYTES = 3 * REQUEST_BODY_TEXT_CAP;
 
 const textCopy = (text: string): WebRequestBodyCopy => {
   if (text === "") return { state: "empty", size: 0 };
-  if (text.length > REQUEST_BODY_TEXT_CAP) return { state: "too-large", size: text.length };
-  return { state: "captured", size: text.length, text };
+  const size = utf8ByteLength(text);
+  if (size > REQUEST_BODY_TEXT_CAP) return { state: "too-large", size };
+  return { state: "captured", size, text };
 };
 
 /**
@@ -198,7 +198,7 @@ export const encodeWebRequestBody = (body: WebRequestBody | null | undefined): W
   if (parts.length === 0 || parts.some((part) => !part.bytes)) return notCaptured;
   const total = parts.reduce((sum, part) => sum + part.bytes!.byteLength, 0);
   if (total === 0) return { state: "empty", size: 0 };
-  if (total > MAX_DECODED_BYTES) return { state: "too-large", size: total };
+  if (total > REQUEST_BODY_TEXT_CAP) return { state: "too-large", size: total };
   const bytes = new Uint8Array(total);
   let offset = 0;
   parts.forEach((part) => {
@@ -234,8 +234,9 @@ export const responseBodyInfo = (
   if (text === undefined || text === "") {
     return isMediaMime(mimeType) ? { state: "not-captured", mimeType, size: -1 } : emptyBody(mimeType);
   }
-  if (isTextLikeMime(mimeType)) return { state: "captured", mimeType, size: text.length };
-  return { state: isMediaMime(mimeType) ? "media" : "binary", mimeType, size: text.length };
+  const size = utf8ByteLength(text);
+  if (isTextLikeMime(mimeType)) return { state: "captured", mimeType, size };
+  return { state: isMediaMime(mimeType) ? "media" : "binary", mimeType, size };
 };
 
 const copyBody = (body: BodyInfo): BodyInfo => ({ ...body });
@@ -385,7 +386,12 @@ const webRequestFirstBody = (record: SideRecord | undefined): BodyInfo => {
   const copy = record?.requestBody;
   if (!copy) return { state: "not-captured", mimeType: "", size: -1 };
   const headers = (record!.hops.length ? record!.hops[0].request.headers : record!.current.headers) || [];
-  return { ...copy, mimeType: copy.mimeType ?? contentType(headers) };
+  const headerMime = contentType(headers);
+  // Chrome also reports multipart bodies as formData, with file fields reduced to their names.
+  if (copy.mimeType === FORM_MIME && headerMime && baseMime(headerMime) !== FORM_MIME) {
+    return { state: "not-captured", mimeType: headerMime, size: -1 };
+  }
+  return { ...copy, mimeType: copy.mimeType ?? headerMime };
 };
 
 /** webRequest entries: document, script, CSS, image, font, media, other (R5, R10). */
@@ -499,8 +505,10 @@ export const buildPageDetails = (
 // --- Caps ------------------------------------------------------------------------------------------
 
 const capBodyText = (body: BodyInfo): { body: BodyInfo; cut: boolean } => {
-  if (typeof body.text !== "string" || body.text.length <= REQUEST_BODY_TEXT_CAP) return { body, cut: false };
-  return { body: { state: "too-large", mimeType: body.mimeType, size: body.text.length }, cut: true };
+  if (typeof body.text !== "string") return { body, cut: false };
+  const size = utf8ByteLength(body.text);
+  if (size <= REQUEST_BODY_TEXT_CAP) return { body, cut: false };
+  return { body: { state: "too-large", mimeType: body.mimeType, size }, cut: true };
 };
 
 const withoutText = (body: BodyInfo): BodyInfo => {
@@ -510,14 +518,16 @@ const withoutText = (body: BodyInfo): BodyInfo => {
 };
 
 const sizeWithoutBodyText = (details: RecordedDetailsV1): number =>
-  JSON.stringify({
-    ...details,
-    request: { ...details.request, body: withoutText(details.request.body) },
-    redirects: details.redirects.map((hop) => ({
-      ...hop,
-      request: { ...hop.request, body: withoutText(hop.request.body) },
-    })),
-  }).length;
+  utf8ByteLength(
+    JSON.stringify({
+      ...details,
+      request: { ...details.request, body: withoutText(details.request.body) },
+      redirects: details.redirects.map((hop) => ({
+        ...hop,
+        request: { ...hop.request, body: withoutText(hop.request.body) },
+      })),
+    })
+  );
 
 /** Per-entry caps (contract 5.1): 8 KB header and cookie values, 20 hops, 256 KB without the body text. */
 export const capDetails = (details: RecordedDetailsV1): RecordedDetailsV1 => {
@@ -585,11 +595,11 @@ export const capDetails = (details: RecordedDetailsV1): RecordedDetailsV1 => {
 // escaping keeps the base entry far under the post cap.
 const EXACT_SIZE_THRESHOLD = 3 * 1024 * 1024;
 
-/** True when the entry with `detailsSize` more characters of `_details` would exceed the safe post size. */
+/** True when the entry with `detailsSize` more bytes of `_details` would exceed the safe post size. */
 export const exceedsPostCap = (entry: NetworkHarEntry, detailsSize: number): boolean => {
   const bodies = (entry.response.content.text?.length ?? 0) + (entry.request.postData?.text?.length ?? 0);
   if (bodies + detailsSize < EXACT_SIZE_THRESHOLD) return false;
-  return JSON.stringify(entry).length + detailsSize + 16 > ENTRY_POST_CAP;
+  return utf8ByteLength(JSON.stringify(entry)) + detailsSize + 16 > ENTRY_POST_CAP;
 };
 
 // --- Recorder: side records, pairing, in-order hold --------------------------------------------------
@@ -622,6 +632,11 @@ export class ResponseDetailsRecorder {
 
   get heldCount(): number {
     return this.queue.length;
+  }
+
+  /** Still waiting for its details: delivered live on release, so a subscribe backfill leaves it out. */
+  isHeld(entry: NetworkHarEntry): boolean {
+    return this.queue.some((item) => item.entry === entry);
   }
 
   // Side-record events, for this recording's tab only.
@@ -799,7 +814,7 @@ export class ResponseDetailsRecorder {
   }
 
   private account(entry: NetworkHarEntry, details: RecordedDetailsV1): RecordedDetails {
-    const size = JSON.stringify(details).length;
+    const size = utf8ByteLength(JSON.stringify(details));
     if (this.budgetUsed + size > RECORDING_BUDGET || exceedsPostCap(entry, size)) return { ...OMITTED };
     this.budgetUsed += size;
     return details;

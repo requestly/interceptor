@@ -31,6 +31,7 @@ import { copyFromText, REQUEST_BODY_COPY_CAP, RequestBodyCopies, shouldCopyReque
   };
 
   const record = (key, read) => {
+    if (copies.isClosed) return undefined;
     const slot = copies.begin(key);
     try {
       Promise.resolve(read()).then(slot.settle, () => slot.settle(undefined));
