@@ -304,20 +304,6 @@ export const formatBody = (raw: string, mimeType: string): FormattedBody => {
 
 export const MATCH_CAP = 999;
 
-/** Case-insensitive plain-text match count, stopping past the cap. */
-export const countMatches = (text: string, query: string, cap: number = MATCH_CAP): number => {
-  if (!query) return 0;
-  const haystack = text.toLowerCase();
-  const needle = query.toLowerCase();
-  let count = 0;
-  let at = haystack.indexOf(needle);
-  while (at !== -1 && count <= cap) {
-    count += 1;
-    at = haystack.indexOf(needle, at + needle.length);
-  }
-  return count;
-};
-
 export const matchLabel = (current: number, total: number, cap: number = MATCH_CAP): string => {
   if (total === 0) return "No matches";
   const shownTotal = total > cap ? `${cap}+` : String(total);

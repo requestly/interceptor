@@ -14,7 +14,7 @@ import {
 } from "@codemirror/search";
 import { vscodeDark } from "@uiw/codemirror-theme-vscode";
 import { Icon } from "../icons";
-import { BodyView, countMatches, formatBody } from "../../detailsModel";
+import { BodyView, formatBody, MATCH_CAP } from "../../detailsModel";
 import DetailsSection from "./DetailsSection";
 import BodySearchBar from "./BodySearchBar";
 
@@ -33,17 +33,30 @@ const LANGUAGES = { json: [json()], html: [html()], text: [] as never[] };
 const SEARCH_DEBOUNCE_MS = 150;
 const COPIED_MS = 1500;
 
-const copyText = async (text: string) => {
+const copyText = async (text: string): Promise<boolean> => {
   try {
     await navigator.clipboard.writeText(text);
+    return true;
   } catch {
     const area = document.createElement("textarea");
     area.value = text;
     document.body.appendChild(area);
     area.select();
-    document.execCommand("copy");
-    area.remove();
+    try {
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      area.remove();
+    }
   }
+};
+
+const countMatches = (editor: EditorView, query: SearchQuery, to?: number): number => {
+  const cursor = query.getCursor(editor.state, 0, to);
+  let count = 0;
+  while (count <= MATCH_CAP && !cursor.next().done) count += 1;
+  return count;
 };
 
 interface BodyViewerProps {
@@ -60,6 +73,8 @@ const BodyViewer: React.FC<BodyViewerProps> = ({ label, view, fallback }) => {
   const [query, setQuery] = useState("");
   const [applied, setApplied] = useState("");
   const [current, setCurrent] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [editorView, setEditorView] = useState<EditorView | null>(null);
   const [copied, setCopied] = useState(false);
 
   const extensions = useMemo(
@@ -67,34 +82,33 @@ const BodyViewer: React.FC<BodyViewerProps> = ({ label, view, fallback }) => {
     [formatted?.language]
   );
 
-  const total = useMemo(() => (formatted && applied ? countMatches(formatted.display, applied) : 0), [
-    formatted,
-    applied,
-  ]);
-
   useEffect(() => {
     const timer = setTimeout(() => setApplied(query), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [query]);
 
+  const searchQuery = useMemo(() => new SearchQuery({ search: applied, caseSensitive: false, literal: true }), [
+    applied,
+  ]);
+
   const currentIndexAt = (editor: EditorView): number =>
-    countMatches(formatted.display.slice(0, editor.state.selection.main.from), applied) + 1;
+    countMatches(editor, searchQuery, editor.state.selection.main.from) + 1;
 
   useEffect(() => {
     const editor = editorRef.current?.view;
     if (!editor) return;
-    editor.dispatch({
-      effects: setSearchQuery.of(new SearchQuery({ search: applied, caseSensitive: false, literal: true })),
-    });
+    editor.dispatch({ effects: setSearchQuery.of(searchQuery) });
     if (!applied) {
       setCurrent(0);
+      setTotal(0);
       return;
     }
     if (!searchPanelOpen(editor.state)) openSearchPanel(editor);
     editor.dispatch({ selection: EditorSelection.cursor(0) });
+    setTotal(countMatches(editor, searchQuery));
     setCurrent(findNext(editor) ? currentIndexAt(editor) : 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applied, formatted]);
+  }, [searchQuery, formatted, editorView]);
 
   useEffect(() => {
     if (!copied) return undefined;
@@ -134,7 +148,7 @@ const BodyViewer: React.FC<BodyViewerProps> = ({ label, view, fallback }) => {
           type="button"
           className="gp-icon-btn"
           aria-label={copied ? "Copied" : "Copy body"}
-          onClick={() => copyText(raw).then(() => setCopied(true))}
+          onClick={() => copyText(raw).then(setCopied)}
         >
           <Icon name={copied ? "check" : "copy"} size={14} />
         </button>
@@ -168,6 +182,7 @@ const BodyViewer: React.FC<BodyViewerProps> = ({ label, view, fallback }) => {
               editable={false}
               readOnly
               extensions={extensions}
+              onCreateEditor={setEditorView}
             />
           </div>
         </>

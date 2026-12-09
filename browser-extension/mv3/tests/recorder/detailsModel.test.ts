@@ -4,7 +4,6 @@ import {
   bodylessPayload,
   chainItemDetails,
   chainRows,
-  countMatches,
   DetailsEntry,
   DISPLAY_LIMIT,
   formatBody,
@@ -214,14 +213,9 @@ describe("body formatting", () => {
 });
 
 describe("body search", () => {
-  it("counts case-insensitive matches and caps at 999+", () => {
-    assert.equal(countMatches('{"token":"T0K", "Token": 1}', "token"), 2);
-    assert.equal(countMatches("abc", ""), 0);
+  it("labels the match position and caps the total at 999+", () => {
     assert.equal(matchLabel(1, 2), "1 of 2");
     assert.equal(matchLabel(0, 0), "No matches");
-    const many = "a ".repeat(1500);
-    const total = countMatches(many, "a");
-    assert.equal(total, 1000);
-    assert.equal(matchLabel(3, total), "3 of 999+");
+    assert.equal(matchLabel(3, 1000), "3 of 999+");
   });
 });
