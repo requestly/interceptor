@@ -24,6 +24,8 @@ import {
   buildCompleteMessages,
   buildStartReply,
   buildSubscribeMessages,
+  refusesSubscriber,
+  senderOrigin,
 } from "./groupsPort";
 import { bodyRecorderScriptFiles, pairKey, ResponseDetailsRecorder } from "./responseDetails";
 import {
@@ -133,6 +135,8 @@ interface NetworkRecordingState {
   session?: GroupedRecordingSession;
   // Present only when the start opted in to response details and was accepted.
   details?: ResponseDetailsRecorder;
+  // Details recordings only: the origin that started it, the only one allowed to subscribe.
+  detailsOrigin?: string;
 }
 
 // Opened only when the originating LTS tab AND its window are both gone at stop time, so the user
@@ -654,16 +658,22 @@ export const initNetworkRecordingPort = () => {
         // Reject subscriptions to tabs that were never recorded, so LTS can tell a bad
         // targetTabId from a genuinely-empty recording. A grouped recording that already stopped
         // still answers from its retained manifest (a flat summary has none, so it is rejected).
-        const retainedManifest = recentSummaries.get(tabId)?.manifest;
+        const retained = recentSummaries.get(tabId);
+        const retainedManifest = retained?.manifest;
         if (!activeRecordings.has(tabId) && !recordingEntries.has(tabId) && !retainedManifest) {
           port.postMessage({ type: "error", error: `No recording for tab ${tabId}` });
+          return;
+        }
+        const recording = activeRecordings.get(tabId);
+        const boundOrigin = recording ? recording.detailsOrigin : retained && retainedDetailsOrigins.get(retained);
+        if (refusesSubscriber(boundOrigin, senderOrigin(port.sender))) {
+          port.postMessage({ type: "error", error: `Recording for tab ${tabId} was started by another origin` });
           return;
         }
 
         // Ack, backfill, then (grouped only) state and the analytics backlog, then register — all
         // synchronous, no await in between. A recording that already ended is followed by its
         // manifest and `complete`, and the port is not registered since nothing else will follow.
-        const recording = activeRecordings.get(tabId);
         const entries = recordingEntries.get(tabId) || [];
         const messages = recording?.session
           ? recording.session.subscribeMessages(entries)
@@ -959,7 +969,7 @@ const createRecordingSurface = (
 export const startNetworkRecording = async (
   url: string,
   config: NetworkRecordingConfig = {},
-  sender?: { tabId?: number; windowId?: number }
+  sender?: { tabId?: number; windowId?: number; origin?: string }
 ): Promise<{
   success: boolean;
   targetTabId?: number;
@@ -1045,6 +1055,7 @@ export const startNetworkRecording = async (
           : undefined,
       };
       if (responseDetailsVersion) {
+        state.detailsOrigin = sender?.origin ?? "";
         state.details = new ResponseDetailsRecorder(responseDetailsVersion, {
           // A hold timer that outlives this recording (Stop, or a new recording on the tab) delivers nothing.
           deliver: (entry, groupId) => {
@@ -1197,7 +1208,7 @@ export const stopNetworkRecording = (
   // path regardless of who triggered this stop (LTS or the side panel) — so retain it briefly.
   // A grouped recording builds its final manifest first so the summary carries the same one.
   const manifest = recording.session?.finish({ timeLimitReached: reason === "max-duration" });
-  retainSummary(buildSummary(recording, entries.length, manifest));
+  retainSummary(buildSummary(recording, entries.length, manifest), recording.detailsOrigin);
 
   // Signal subscribed LTS ports before tearing down the buffer.
   streamCompleteToPorts(targetTabId, manifest);
@@ -1236,10 +1247,12 @@ export const stopNetworkRecording = (
 // Summaries are retained for a short window after a recording ends so a stream consumer can
 // fetch them on `complete` even though the buffer/state are already torn down.
 const recentSummaries = new Map<number, RecordingSummary>();
+const retainedDetailsOrigins = new WeakMap<RecordingSummary, string>();
 const SUMMARY_RETENTION_MS = 5 * 60 * 1000;
 
-const retainSummary = (summary: RecordingSummary) => {
+const retainSummary = (summary: RecordingSummary, detailsOrigin?: string) => {
   recentSummaries.set(summary.targetTabId, summary);
+  if (detailsOrigin !== undefined) retainedDetailsOrigins.set(summary, detailsOrigin);
   setTimeout(() => {
     const current = recentSummaries.get(summary.targetTabId);
     if (current === summary) recentSummaries.delete(summary.targetTabId);
@@ -1366,7 +1379,7 @@ const cleanupRecording = (tabId: number) => {
   if (recording) {
     if (recording.maxDurationTimer !== undefined) clearTimeout(recording.maxDurationTimer);
     manifest = recording.session?.finish();
-    retainSummary(buildSummary(recording, recordingEntries.get(tabId)?.length ?? 0, manifest));
+    retainSummary(buildSummary(recording, recordingEntries.get(tabId)?.length ?? 0, manifest), recording.detailsOrigin);
   }
   streamCompleteToPorts(tabId, manifest);
   // The recorded tab closed — its panel is gone with it, but send for contract completeness.

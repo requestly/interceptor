@@ -36,6 +36,8 @@ import {
   buildMetadataCapabilities,
   buildMetadataReply,
   buildStartReply,
+  refusesSubscriber,
+  senderOrigin,
 } from "../../src/service-worker/services/networkRecording/groupsPort";
 import { GroupedRecordingSession } from "../../src/service-worker/services/networkRecording/groupedSession";
 import type { GroupsManifest, NetworkRecordingPortMessage, RecordedDetailsV1 } from "common/networkRecordingProtocol";
@@ -745,6 +747,37 @@ describe("metadata", () => {
       );
       assert.equal(JSON.stringify(buildMetadataReply(base, false)), JSON.stringify(base));
     });
+  });
+});
+
+describe("subscribe origin bind", () => {
+  it("reads the sender's origin, falling back to its URL", () => {
+    assert.equal(
+      senderOrigin({ origin: "https://load.bsstag.com", url: "https://other.test/x" }),
+      "https://load.bsstag.com"
+    );
+    assert.equal(senderOrigin({ url: "http://localhost:3099/dock.html?x=1" }), "http://localhost:3099");
+    assert.equal(senderOrigin({ url: "not a url" }), undefined);
+    assert.equal(senderOrigin(undefined), undefined);
+  });
+
+  it("a details recording answers only the origin that started it", () => {
+    const bound = "https://load.bsstag.com";
+    assert.equal(refusesSubscriber(bound, bound), false);
+    assert.equal(refusesSubscriber(bound, "https://evil.browserstack.com"), true);
+    assert.equal(refusesSubscriber(bound, "http://load.bsstag.com"), true);
+    assert.equal(refusesSubscriber(bound, undefined), true);
+  });
+
+  it("a details recording started without an origin answers nobody", () => {
+    assert.equal(refusesSubscriber("", ""), true);
+    assert.equal(refusesSubscriber("", "https://load.bsstag.com"), true);
+  });
+
+  it("a recording without details keeps today's behaviour for every origin", () => {
+    ["https://load.bsstag.com", "https://other.browserstack.com", undefined].forEach((origin) =>
+      assert.equal(refusesSubscriber(undefined, origin), false)
+    );
   });
 });
 

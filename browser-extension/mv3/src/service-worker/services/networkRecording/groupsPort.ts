@@ -60,6 +60,25 @@ export const acceptsResponseDetailsOptIn = (
   return 0;
 };
 
+/** An external sender's origin: Chrome's `sender.origin`, else the origin of `sender.url`. */
+export const senderOrigin = (sender: { origin?: string; url?: string } | undefined): string | undefined => {
+  if (sender?.origin) return sender.origin;
+  if (!sender?.url) return undefined;
+  try {
+    return new URL(sender.url).origin;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * A response-details recording streams cookies and auth headers, so only the origin that started it
+ * may subscribe. `boundOrigin` is undefined for every other recording, which keeps today's behaviour;
+ * a details recording whose start had no origin is bound to "" and answers nobody.
+ */
+export const refusesSubscriber = (boundOrigin: string | undefined, portOrigin: string | undefined): boolean =>
+  boundOrigin !== undefined && (!portOrigin || portOrigin !== boundOrigin);
+
 /** The metadata `capabilities` key, advertised exactly where the START opt-in is accepted. */
 export const buildMetadataCapabilities = (extraHeadersAvailable: boolean) =>
   extraHeadersAvailable ? { capabilities: { [CAPABILITY_RESPONSE_DETAILS]: RESPONSE_DETAILS_VERSION } } : {};

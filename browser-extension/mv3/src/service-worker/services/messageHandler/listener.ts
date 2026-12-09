@@ -51,7 +51,7 @@ import {
   deleteNetworkRecordingRequests,
   undoNetworkRecordingOperation,
 } from "../networkRecording";
-import { buildMetadataReply } from "../networkRecording/groupsPort";
+import { buildMetadataReply, senderOrigin } from "../networkRecording/groupsPort";
 import { extraHeadersAvailable } from "../networkRecording/responseDetailsListeners";
 
 const toIdList = (value: unknown): string[] =>
@@ -96,6 +96,7 @@ export const initExternalMessageListener = () => {
         startNetworkRecording(message.payload?.url, message.payload?.config || {}, {
           tabId: sender.tab?.id,
           windowId: sender.tab?.windowId,
+          origin: senderOrigin(sender),
         }).then(sendResponse);
         return true;
 
