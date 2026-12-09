@@ -491,7 +491,7 @@
   flex-wrap: wrap;
   gap: 0 4px;
   min-height: var(--gp-row-h);
-  padding: 0 8px 0 10px;
+  padding: 0 6px 0 10px;
   border-left: 2px solid transparent;
 }
 
@@ -651,7 +651,7 @@
   display: flex;
   align-items: center;
   height: var(--gp-row-h);
-  padding: 2.5px 6px 0 12px;
+  padding: 2.5px 6px 0 30px;
   font-family: var(--gp-mono);
   font-size: 11.25px;
 }
@@ -666,6 +666,12 @@
 .gp-row > .gp-action-slot,
 .gp-group-header > .gp-action-slot {
   order: 2;
+  width: 24px;
+}
+
+/* The header's flex gap sits between checkbox and action; drop it so both checkboxes share a column. */
+.gp-group-header > .gp-check-slot {
+  margin-right: -4px;
 }
 
 .gp-row > .gp-action-slot {
