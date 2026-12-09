@@ -862,6 +862,181 @@ describe("captured request bodies", () => {
   });
 });
 
+// --- webRequest request bodies -----------------------------------------------------------------------
+
+describe("webRequest request bodies", () => {
+  const utf8 = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer;
+
+  const navigation = (
+    recorder: ResponseDetailsRecorder,
+    requestId: string,
+    requestBody: unknown,
+    { method = "POST", contentType = "application/x-www-form-urlencoded" } = {}
+  ) => {
+    const event = sideRequest(requestId, {
+      type: "main_frame",
+      method,
+      url: "https://app.test/api/form",
+      requestBody,
+    });
+    recorder.onBeforeRequest(event as any);
+    recorder.onBeforeSendHeaders(requestId, [{ name: "Content-Type", value: contentType }]);
+    recorder.onCompleted({
+      ...event,
+      statusCode: 200,
+      responseHeaders: [{ name: "content-type", value: "text/html" }],
+    });
+    const entry = buildCompletedEntry(
+      { method, url: event.url, statusCode: 200, timeStamp: clock, type: "main_frame" } as any,
+      undefined,
+      `doc-${requestId}`
+    );
+    recorder.holdWebRequest(entry, undefined, requestId);
+    return entry;
+  };
+
+  it("a form POST navigation carries its body as an urlencoded string, repeated keys in order", () => {
+    const { recorder, delivered } = makeRecorder();
+    navigation(recorder, "f", { formData: { a: ["1", "2"], q: ["x y&z"] } });
+    const body = asV1(delivered[0]).request.body;
+    assert.deepEqual(body, {
+      state: "captured",
+      mimeType: "application/x-www-form-urlencoded",
+      size: 17,
+      text: "a=1&a=2&q=x+y%26z",
+    });
+    assert.equal(delivered[0].request.postData, undefined);
+  });
+
+  it("raw JSON parts are joined and captured with the request's content type", () => {
+    const { recorder, delivered } = makeRecorder();
+    navigation(
+      recorder,
+      "j",
+      { raw: [{ bytes: utf8('{"name":') }, { bytes: utf8('"zoë"}') }] },
+      { method: "PUT", contentType: "application/json" }
+    );
+    const body = asV1(delivered[0]).request.body;
+    assert.deepEqual(body, { state: "captured", mimeType: "application/json", size: 14, text: '{"name":"zoë"}' });
+  });
+
+  it("invalid UTF-8 or control bytes are binary, without text", () => {
+    const { recorder, delivered } = makeRecorder();
+    navigation(
+      recorder,
+      "b1",
+      { raw: [{ bytes: new Uint8Array([0xff, 0xfe, 0x00]).buffer }] },
+      {
+        contentType: "application/octet-stream",
+      }
+    );
+    navigation(recorder, "b2", { raw: [{ bytes: utf8("PK\u0003\u0004abc") }] }, { contentType: "" });
+    assert.deepEqual(asV1(delivered[0]).request.body, {
+      state: "binary",
+      mimeType: "application/octet-stream",
+      size: 3,
+    });
+    assert.deepEqual(asV1(delivered[1]).request.body, { state: "binary", mimeType: "", size: 7 });
+  });
+
+  it("a body over 2 MB is too-large with its size and no text", () => {
+    const { recorder, delivered } = makeRecorder();
+    const big = "x".repeat(REQUEST_BODY_TEXT_CAP + 1);
+    navigation(recorder, "t1", { formData: { v: [big] } });
+    navigation(recorder, "t2", { raw: [{ bytes: utf8(big) }] }, { contentType: "text/plain" });
+    const formBody = asV1(delivered[0]).request.body;
+    const rawBody = asV1(delivered[1]).request.body;
+    assert.equal(formBody.state, "too-large");
+    assert.equal(formBody.size, big.length + 2);
+    assert.equal(formBody.text, undefined);
+    assert.deepEqual(rawBody, { state: "too-large", mimeType: "text/plain", size: big.length });
+  });
+
+  it("an error, a file part or no body is not-captured; an empty body is empty", () => {
+    const { recorder, delivered } = makeRecorder();
+    navigation(recorder, "e1", { error: "Unknown error." });
+    navigation(recorder, "e2", { raw: [{ bytes: utf8("a") }, { file: "/tmp/upload.bin" }] });
+    navigation(recorder, "e3", undefined);
+    navigation(recorder, "e4", { raw: [{ bytes: new ArrayBuffer(0) }] });
+    assert.deepEqual(
+      delivered.map((e) => asV1(e).request.body.state),
+      ["not-captured", "not-captured", "not-captured", "empty"]
+    );
+    assert.ok(delivered.slice(0, 3).every((e) => asV1(e).request.body.text === undefined));
+  });
+
+  it("GET is unchanged: empty, whatever the event carries", () => {
+    const { recorder, delivered } = makeRecorder();
+    navigation(recorder, "g", { formData: { a: ["1"] } }, { method: "GET" });
+    assert.deepEqual(asV1(delivered[0]).request.body, { state: "empty", mimeType: "", size: 0 });
+  });
+
+  it("a form POST redirected with 302 keeps the body on redirects[0]; the final GET is empty", () => {
+    const { recorder, delivered } = makeRecorder();
+    const event = sideRequest("r", {
+      type: "main_frame",
+      url: "https://app.test/api/form",
+      requestBody: { formData: { a: ["1"] } },
+    });
+    recorder.onBeforeRequest(event as any);
+    recorder.onBeforeSendHeaders("r", [{ name: "Content-Type", value: "application/x-www-form-urlencoded" }]);
+    recorder.onBeforeRedirect({
+      ...event,
+      statusCode: 302,
+      statusLine: "HTTP/1.1 302 Found",
+      responseHeaders: [{ name: "Location", value: "/done" }],
+      redirectUrl: "https://app.test/done",
+    });
+    recorder.onBeforeRequest(sideRequest("r", { type: "main_frame", method: "GET", url: "https://app.test/done" }));
+    recorder.onCompleted({
+      ...sideRequest("r", { type: "main_frame", method: "GET", url: "https://app.test/done" }),
+      statusCode: 200,
+    });
+    const entry = buildCompletedEntry(
+      { method: "GET", url: "https://app.test/done", statusCode: 200, timeStamp: clock, type: "main_frame" } as any,
+      undefined,
+      "doc"
+    );
+    recorder.holdWebRequest(entry, undefined, "r");
+    const details = asV1(delivered[0]);
+    assert.equal(details.redirects[0].request.body.text, "a=1");
+    assert.equal(details.redirects[0].request.body.mimeType, "application/x-www-form-urlencoded");
+    assert.equal(details.request.body.state, "empty");
+  });
+
+  it("a page capture's own body wins: XHR side records never take the webRequest body", () => {
+    const { recorder, delivered } = makeRecorder();
+    const post = sdkPayload();
+    recorder.onBeforeRequest(sideRequest("x1", { requestBody: { raw: [{ bytes: utf8("from-webRequest") }] } }) as any);
+    completeSide(recorder, "x1");
+    recorder.holdPage(buildSdkEntry(post, "p1"), undefined, pageCapture(post));
+    const put = sdkPayload({ method: "PUT", url: "https://app.test/api/items/1" });
+    recorder.onBeforeRequest(
+      sideRequest("x2", {
+        method: "PUT",
+        url: put.url,
+        requestBody: { raw: [{ bytes: utf8("from-webRequest") }] },
+      }) as any
+    );
+    completeSide(recorder, "x2", { method: "PUT", url: put.url });
+    recorder.holdPage(buildSdkEntry(put, "p2"), undefined, pageCapture(put, { text: '{"name":"x"}', size: 12 }));
+    const [postDetails, putDetails] = delivered.map(asV1);
+    assert.equal(postDetails.paired, true);
+    assert.deepEqual(postDetails.request.body, { state: "captured", mimeType: "application/json", size: 12 });
+    assert.equal(putDetails.paired, true);
+    assert.equal(putDetails.request.body.text, '{"name":"x"}');
+  });
+
+  it("captured text counts toward the 32 MB per-recording budget", () => {
+    const { recorder, delivered } = makeRecorder();
+    const value = "y".repeat(REQUEST_BODY_TEXT_CAP - 10);
+    for (let i = 0; i < 20; i += 1) navigation(recorder, `bud${i}`, { formData: { v: [value] } });
+    const omitted = delivered.filter((e) => (e._details as any).omitted === "budget");
+    assert.ok(omitted.length > 0 && omitted.length < 20);
+    assert.ok(delivered.every((e) => e.request.method === "POST" && e.request.postData === undefined));
+  });
+});
+
 // --- Invariant I1 ------------------------------------------------------------------------------------
 
 // Mirrors index.ts: build, file and store at receipt; deliver directly, or through the recorder.
@@ -923,9 +1098,13 @@ const runRecording = (flagged: boolean, grouped: boolean) => {
     record(entry, Date.now(), (r, g) => r.holdPage(entry, g, capture));
   };
 
-  const webRequest = (requestId: string, url: string) => {
-    const event = { requestId, tabId: TAB, frameId: 0, method: "GET", url, type: "script", timeStamp: clock - 30 };
-    recorder?.onBeforeRequest(event);
+  const webRequest = (
+    requestId: string,
+    url: string,
+    { method = "GET", type = "script", requestBody }: { method?: string; type?: string; requestBody?: unknown } = {}
+  ) => {
+    const event = { requestId, tabId: TAB, frameId: 0, method, url, type, timeStamp: clock - 30 };
+    recorder?.onBeforeRequest({ ...event, requestBody } as any);
     recorder?.onCompleted({ ...event, timeStamp: clock, statusCode: 200, responseHeaders: [] });
     const entry = buildCompletedEntry(
       { ...event, timeStamp: clock, statusCode: 200, responseHeaders: [] } as any,
@@ -987,6 +1166,30 @@ describe("invariant I1", () => {
       assert.ok(flagged.panel.every(({ entry }) => entry._details !== undefined));
       assert.equal(flagged.port.filter((m) => m.type === "entry").length, 4);
       assert.equal(asV1(flagged.panel[2].entry).request.body.text, '{"name":"x"}');
+      assert.deepEqual(stripDetails(flagged.port), stripDetails(plain.port));
+      assert.deepEqual(stripDetails(flagged.panel), stripDetails(plain.panel));
+      assert.deepEqual(flagged.summary, plain.summary);
+    });
+
+    it(`${mode}: a form POST document is unchanged by the flag apart from _details; unflagged has none`, () => {
+      const go = (flagged: boolean) => {
+        const run = runRecording(flagged, grouped);
+        advance(1000);
+        run.webRequest("d1", "https://app.test/api/form", {
+          method: "POST",
+          type: "main_frame",
+          requestBody: { formData: { a: ["1", "2"] } },
+        });
+        advance(100);
+        return { ...run, summary: run.stop() };
+      };
+      const plain = go(false);
+      clock = T0;
+      timers = [];
+      const flagged = go(true);
+      assert.equal(plain.panel[0].entry._details, undefined);
+      assert.equal(plain.panel[0].entry.request.postData, undefined);
+      assert.equal(asV1(flagged.panel[0].entry).request.body.text, "a=1&a=2");
       assert.deepEqual(stripDetails(flagged.port), stripDetails(plain.port));
       assert.deepEqual(stripDetails(flagged.panel), stripDetails(plain.panel));
       assert.deepEqual(flagged.summary, plain.summary);

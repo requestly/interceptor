@@ -159,6 +159,59 @@ export const pageRequestBody = (entry: NetworkHarEntry, captured: CapturedReques
   return { state: "captured", mimeType, size: captured.text.length, text: captured.text };
 };
 
+/** `chrome.webRequest` request body, as `onBeforeRequest` reports it with `requestBody`. */
+export interface WebRequestBody {
+  error?: string;
+  formData?: { [key: string]: string[] };
+  raw?: { bytes?: ArrayBuffer; file?: string }[];
+}
+
+/** A webRequest entry's request body, encoded when the request starts. `mimeType` is set only for form data. */
+export type WebRequestBodyCopy = Omit<BodyInfo, "mimeType"> & { mimeType?: string };
+
+const FORM_MIME = "application/x-www-form-urlencoded";
+const BINARY_CONTROL = /[\u0000-\u0008\u000B\u000E-\u001F\u007F]/;
+// A UTF-8 body over three bytes per UTF-16 unit of the cap cannot decode to text under the cap.
+const MAX_DECODED_BYTES = 3 * REQUEST_BODY_TEXT_CAP;
+
+const textCopy = (text: string): WebRequestBodyCopy => {
+  if (text === "") return { state: "empty", size: 0 };
+  if (text.length > REQUEST_BODY_TEXT_CAP) return { state: "too-large", size: text.length };
+  return { state: "captured", size: text.length, text };
+};
+
+/** Form data as an urlencoded string (repeated keys kept, in order); raw parts joined and read as UTF-8. */
+export const encodeWebRequestBody = (body: WebRequestBody | null | undefined): WebRequestBodyCopy => {
+  const notCaptured: WebRequestBodyCopy = { state: "not-captured", size: -1 };
+  if (!body || body.error) return notCaptured;
+  if (body.formData) {
+    const params = new URLSearchParams();
+    Object.keys(body.formData).forEach((name) =>
+      (body.formData![name] || []).forEach((value) => params.append(name, value))
+    );
+    return { ...textCopy(params.toString()), mimeType: FORM_MIME };
+  }
+  const parts = body.raw || [];
+  if (parts.length === 0 || parts.some((part) => !part.bytes)) return notCaptured;
+  const total = parts.reduce((sum, part) => sum + part.bytes!.byteLength, 0);
+  if (total === 0) return { state: "empty", size: 0 };
+  if (total > MAX_DECODED_BYTES) return { state: "too-large", size: total };
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  parts.forEach((part) => {
+    bytes.set(new Uint8Array(part.bytes!), offset);
+    offset += part.bytes!.byteLength;
+  });
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return { state: "binary", size: total };
+  }
+  if (BINARY_CONTROL.test(text)) return { state: "binary", size: total };
+  return textCopy(text);
+};
+
 /** R9, R10. */
 export const responseBodyInfo = (
   entry: NetworkHarEntry,
@@ -229,6 +282,7 @@ export interface SideRequestEvent {
   url: string;
   type: string;
   timeStamp: number;
+  requestBody?: WebRequestBody | null;
 }
 
 export interface SideResponseEvent extends SideRequestEvent {
@@ -272,6 +326,8 @@ export interface SideRecord {
   seq: number;
   hops: SideHop[];
   current: SideRequest;
+  /** The first request's body; webRequest entries only, so a page capture's own body always wins. */
+  requestBody?: WebRequestBodyCopy;
   responseHeaders?: HarHeader[];
   done: boolean;
   error?: string;
@@ -322,14 +378,19 @@ const finalBody = (redirects: RedirectHop[], method: string, firstBody: BodyInfo
   return bodyAfterRedirect(last.response.status, method, last.request.body);
 };
 
+const webRequestFirstBody = (record: SideRecord | undefined): BodyInfo => {
+  const copy = record?.requestBody;
+  if (!copy) return { state: "not-captured", mimeType: "", size: -1 };
+  const headers = (record!.hops.length ? record!.hops[0].request.headers : record!.current.headers) || [];
+  return { ...copy, mimeType: copy.mimeType ?? contentType(headers) };
+};
+
 /** webRequest entries: document, script, CSS, image, font, media, other (R5, R10). */
 export const buildWebRequestDetails = (entry: NetworkHarEntry, record?: SideRecord): RecordedDetailsV1 => {
   const { method, url } = entry.request;
   const usable = record && record.done ? record : undefined;
   const firstMethod = usable?.hops[0]?.request.method ?? method;
-  const firstBody: BodyInfo = isBodylessMethod(firstMethod)
-    ? emptyBody()
-    : { state: "not-captured", mimeType: "", size: -1 };
+  const firstBody: BodyInfo = isBodylessMethod(firstMethod) ? emptyBody() : webRequestFirstBody(usable);
   const redirects = usable ? hopsToWire(usable.hops, firstBody) : [];
   const requestHeaders = usable?.current.headers
     ? copyHeaders(usable.current.headers)
@@ -578,6 +639,9 @@ export class ResponseDetailsRecorder {
       seq: ++this.seq,
       hops: [],
       current: { method: event.method, url: event.url, timeStamp: event.timeStamp },
+      ...(event.type !== "xmlhttprequest" && !isBodylessMethod(event.method)
+        ? { requestBody: encodeWebRequestBody(event.requestBody) }
+        : {}),
       done: false,
       claimed: false,
     });

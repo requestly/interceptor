@@ -38,7 +38,7 @@ export const addResponseDetailsListeners = (recorderFor: Lookup) => {
   const filter = { urls: ["<all_urls>"] };
   const webRequest = chrome.webRequest;
   if (!webRequest.onBeforeRequest.hasListener(onBeforeRequest)) {
-    webRequest.onBeforeRequest.addListener(onBeforeRequest, filter);
+    webRequest.onBeforeRequest.addListener(onBeforeRequest, filter, ["requestBody"]);
   }
   if (!webRequest.onBeforeSendHeaders.hasListener(onBeforeSendHeaders)) {
     webRequest.onBeforeSendHeaders.addListener(onBeforeSendHeaders, filter, ["requestHeaders", "extraHeaders"]);
