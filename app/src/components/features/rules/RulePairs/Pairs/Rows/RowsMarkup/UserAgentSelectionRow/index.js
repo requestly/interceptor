@@ -131,6 +131,7 @@ const UserAgentSelectionRow = ({ rowIndex, pair, pairIndex, isInputDisabled }) =
         ) : (
           <Select
             showSearch
+            aria-label="User agent"
             size="large"
             style={{ width: "100%" }}
             disabled={isInputDisabled || pair.envType === ""}
