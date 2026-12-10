@@ -33,13 +33,15 @@ export const MenuHeader = () => {
           data-text="Star"
           data-show-count="true"
           aria-label="Star Requestly on GitHub"
+          title="Star Requestly on GitHub"
         />
       </span>
     );
   }, []);
 
+  // role: inside antd's <section>, a bare <header> is not a banner landmark (WCAG 1.3.1).
   return (
-    <Header className="app-primary-header">
+    <Header className="app-primary-header" role="banner">
       <div className="app-primary-header-section app-primary-header__left">
         <WorkspaceSelector />
         <a
