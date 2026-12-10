@@ -37,6 +37,8 @@ import { getLinterExtension } from "./lints/linterRegistry";
 
 interface EditorProps {
   value: string;
+  /** Accessible name of the editable area (WCAG 4.1.2); describe what the code is for when possible. */
+  ariaLabel?: string;
   language: EditorLanguage | null;
   isReadOnly?: boolean;
   height?: number;
@@ -90,6 +92,7 @@ const Editor: React.FC<EditorProps> = ({
   customTheme,
   placeholder,
   disableLinting = false,
+  ariaLabel = "Code editor",
 }) => {
   const location = useLocation();
   const dispatch = useDispatch();
@@ -315,7 +318,11 @@ const Editor: React.FC<EditorProps> = ({
       result.push(placeholderExtension(placeholder));
     }
 
-    result.push(customKeyBinding, EditorView.lineWrapping);
+    result.push(
+      customKeyBinding,
+      EditorView.lineWrapping,
+      EditorView.contentAttributes.of({ "aria-label": ariaLabel })
+    );
 
     if (envVariables) {
       result.push(
@@ -344,6 +351,7 @@ const Editor: React.FC<EditorProps> = ({
     handleSetVariable,
     setPopupPosition,
     disableLinting,
+    ariaLabel,
   ]);
 
   const editor = (
@@ -419,6 +427,7 @@ const Editor: React.FC<EditorProps> = ({
     <>
       {!hideToolbar && toolbar}
       <ResizableBox
+        className={isResizable ? "code-editor-resizable" : undefined}
         height={editorHeight}
         width={Infinity}
         onResize={handleResize}
@@ -444,6 +453,7 @@ const Editor: React.FC<EditorProps> = ({
             newValue={mergeView.incomingValue}
             onMergeChunk={handleMergeChunk}
             onEditorReady={editorRefCallback}
+            ariaLabel={ariaLabel}
           />
         ) : (
           editor

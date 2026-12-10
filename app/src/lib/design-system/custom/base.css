@@ -291,3 +291,9 @@
   cursor: pointer;
   opacity: 0.8;
 }
+
+/* WCAG 1.4.11: unchecked radio and checkbox edges need 3:1 on dark surfaces (antd #434343 is ~1.7:1). */
+span.ant-radio-inner,
+span.ant-checkbox-inner {
+  border-color: #7a7a7a;
+}
