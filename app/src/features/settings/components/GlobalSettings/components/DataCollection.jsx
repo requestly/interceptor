@@ -16,6 +16,9 @@ const DataCollection = () => {
     localStorage.setItem(STORAGE_KEY, status);
     setIsEnabled(!isEnabled);
     trackSettingsToggled("data_collection", status);
+    // Trackers (Amplitude, session replay, GA) start at page load and read the
+    // flag then; reload so the choice applies to them right away.
+    window.location.reload();
   };
 
   return (
