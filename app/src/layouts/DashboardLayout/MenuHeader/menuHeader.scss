@@ -120,3 +120,20 @@
 .header-upgrade-btn.rq-custom-btn.ant-btn-primary:active {
   border-color: var(--requestly-color-primary-text, #639ff9);
 }
+
+// Account menu trigger: a native button (keyboard reachable) that looks like the bare avatar.
+.header-profile-trigger-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--requestly-color-primary-text); // ~6.9:1 on the dark header; primary (#004eeb) is below 3:1
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
