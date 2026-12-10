@@ -3,36 +3,29 @@ import { useState } from "react";
 import SettingsItem from "./SettingsItem";
 import { useRBAC } from "features/rbac";
 
+// modules/analytics reads this key and stops tracking when it is "disabled".
+const STORAGE_KEY = "dataCollectionStatus";
+
 const DataCollection = () => {
   const { validatePermission } = useRBAC();
   const { isValidPermission } = validatePermission("global_settings", "update");
-  const [dataCollectionStatus, setDataCollectionStatus] = useState(
-    localStorage.getItem("dataCollectionStatus")
-      ? localStorage.getItem("dataCollectionStatus") === "enabled"
-      : "enabled" // Consider default enabled
-  );
+  const [isEnabled, setIsEnabled] = useState(() => localStorage.getItem(STORAGE_KEY) !== "disabled");
 
   const handleChange = () => {
-    if (dataCollectionStatus === "enabled") {
-      localStorage.setItem("dataCollectionStatus", "disabled");
-      setDataCollectionStatus("disabled");
-      trackSettingsToggled("data_collection", "disabled");
-    } else {
-      localStorage.setItem("dataCollectionStatus", "enabled");
-      setDataCollectionStatus("enabled");
-      trackSettingsToggled("data_collection", "enabled");
-    }
+    const status = isEnabled ? "disabled" : "enabled";
+    localStorage.setItem(STORAGE_KEY, status);
+    setIsEnabled(!isEnabled);
+    trackSettingsToggled("data_collection", status);
   };
+
   return (
-    <>
-      <SettingsItem
-        disabled={!isValidPermission}
-        isActive={dataCollectionStatus === "enabled"}
-        onChange={handleChange}
-        title="Help improve Requestly"
-        caption="Anonymous usage data helps the Requestly team prioritize fixes and features."
-      />
-    </>
+    <SettingsItem
+      disabled={!isValidPermission}
+      isActive={isEnabled}
+      onChange={handleChange}
+      title="Help improve Requestly"
+      caption="Anonymous usage data helps the Requestly team prioritize fixes and features."
+    />
   );
 };
 
