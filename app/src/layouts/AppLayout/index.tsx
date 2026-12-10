@@ -75,7 +75,6 @@ const App: React.FC = () => {
       <AutomationNotAllowedNotice />
       <AppModeInitializer />
       <AuthHandler />
-      <AppUpdateNotifier />
 
       <GrowthBookProvider growthbook={growthbook}>
         <DBListeners />
@@ -104,6 +103,8 @@ const App: React.FC = () => {
           </ConfigProvider>
         </ThemeProvider>
       </GrowthBookProvider>
+      {/* Fixed-position toast: rendered after the page so its buttons follow the skip link in Tab order (WCAG 2.4.1). */}
+      <AppUpdateNotifier />
     </>
   );
 };

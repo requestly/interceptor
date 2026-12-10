@@ -4,7 +4,8 @@ import "./connectedToDesktopView.scss";
 
 export const ConnectedToDesktopView = () => {
   return (
-    <div className="desktop-app-connected-view">
+    // The only content on this screen: the main landmark and the skip link target.
+    <main id="main-content" tabIndex={-1} className="desktop-app-connected-view">
       <img
         src={"/assets/media/Dashboard/connectedToDesktop.svg"}
         alt="connected-to-desktop"
@@ -18,6 +19,6 @@ export const ConnectedToDesktopView = () => {
       <Button danger type="primary" onClick={disconnectFromDesktopApp}>
         Disconnect desktop app
       </Button>
-    </div>
+    </main>
   );
 };
