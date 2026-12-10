@@ -1,6 +1,6 @@
 {
   "name": "@requestly/shared",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "description": "",
   "engines": {
     "node": ">=22.0.0",
@@ -13,7 +13,8 @@
     "//": "****Dont Use these directly****",
     "cleanup": "rimraf ./dist",
     "build-dist": "rollup -c --bundleConfigAsCjs",
-    "build-alias": "tsc-alias"
+    "build-alias": "tsc-alias",
+    "test:sentry-redaction": "node --test test/sentry-redaction.test.cjs"
   },
   "author": "",
   "devDependencies": {
