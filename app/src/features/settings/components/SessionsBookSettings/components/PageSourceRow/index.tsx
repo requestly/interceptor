@@ -73,6 +73,7 @@ export const PageSourceRow: React.FC<Props> = React.memo(
               <span className="label">{source.isActive ? "Enabled" : "Disabled"}</span>
               <Switch
                 size="small"
+                aria-label={`${getPageSourceLabel(source)} status`}
                 disabled={disabled}
                 checked={source.isActive}
                 onChange={(status) => handlePageSourceStatusToggle(source.id, status)}

@@ -89,8 +89,17 @@ const DashboardLayout = () => {
     }
   }, [getEnterpriseAdminDetails, user.loggedIn, user?.details?.organization, dispatch]);
 
+  // Skip link (WCAG 2.4.1): first Tab stop; moves focus into <main> without changing the URL.
+  const skipToMainContent = (event) => {
+    event.preventDefault();
+    document.getElementById("main-content")?.focus();
+  };
+
   return (
     <>
+      <a className="skip-to-main-content" href="#main-content" onClick={skipToMainContent}>
+        Skip to main content
+      </a>
       <AppNotificationBanner />
       <PlanExpiredBanner />
 
@@ -115,9 +124,9 @@ const DashboardLayout = () => {
         ) : (
           <>
             <div className="app-sidebar">{isSidebarVisible && <Sidebar />}</div>
-            <div className="app-main-content">
+            <main id="main-content" className="app-main-content" tabIndex={-1}>
               <DashboardContent />
-            </div>
+            </main>
             <div className="app-footer">
               <Footer />
             </div>

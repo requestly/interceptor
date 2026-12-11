@@ -78,9 +78,16 @@ export const NetworkInspectorHomeScreen: React.FC = () => {
               controls={false}
               onPlaying={handlePlaying}
               className="network-inspector-video-player"
+              aria-describedby="network-inspector-video-description"
             >
               <source src={networkInspectorVideo} type="video/mp4" />
             </video>
+            {/* Text alternative for the silent demo video (WCAG 1.2.1). */}
+            <p id="network-inspector-video-description" className="visually-hidden">
+              Demo video, no sound: on a website, open browser DevTools and select the Requestly tab. It lists the
+              page's network requests. Select a request to see its details, then create a Redirect, Replace host or
+              Cancel request rule from it.
+            </p>
           </div>
         </div>
       </div>

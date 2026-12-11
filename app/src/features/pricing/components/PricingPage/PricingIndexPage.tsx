@@ -64,7 +64,7 @@ export const PricingIndexPage = () => {
           </div>
         )}
         <Layout.Header className="pricing-navbar">
-          <div className="pricing-navbar-content">
+          <nav className="pricing-navbar-content" aria-label="Account">
             <img
               className="logo"
               src={`/assets/media/common/${isBrowserStackIntegrationOn ? "RQ-BStack Logo.svg" : "rq_logo_full.svg"}`}
@@ -72,7 +72,7 @@ export const PricingIndexPage = () => {
               onClick={() => redirectToRules(navigate)}
             />
             <HeaderUser />
-          </div>
+          </nav>
         </Layout.Header>
         <div className="pricing-page-body-wrapper">
           <EnterpriseRequestBanner />
@@ -88,6 +88,7 @@ export const PricingIndexPage = () => {
             <Row justify="center" className="display-row-center w-full mt-24" gutter={24}>
               <Col className="display-row-center plan-duration-switch-container">
                 <Switch
+                  aria-label="Bill annually"
                   checked={duration === PRICING.DURATION.ANNUALLY}
                   onChange={(checked) => {
                     setDuration(checked ? PRICING.DURATION.ANNUALLY : PRICING.DURATION.MONTHLY);

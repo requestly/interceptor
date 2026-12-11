@@ -20,3 +20,8 @@
 .setting-item-container a:hover {
   text-decoration: underline;
 }
+
+/* WCAG 1.4.1: links in caption text need a cue other than colour. */
+.setting-item-caption a {
+  text-decoration: underline;
+}

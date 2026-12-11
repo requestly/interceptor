@@ -100,3 +100,27 @@
     display: none;
   }
 }
+
+// Skip link (WCAG 2.4.1): off screen until focused, then shown at the top left.
+.skip-to-main-content {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 2000;
+  padding: 8px 12px;
+  border-radius: 4px;
+  background: var(--requestly-color-surface-2);
+  color: var(--requestly-color-text-default);
+  outline: 2px solid var(--requestly-color-primary-text);
+  transform: translateY(-200%);
+
+  &:focus {
+    transform: none;
+  }
+}
+
+// Focus lands on <main> from the skip link; the region itself needs no ring.
+.app-main-content:focus,
+.desktop-app-connected-view:focus {
+  outline: none;
+}

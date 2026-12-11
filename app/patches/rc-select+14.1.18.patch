@@ -1,0 +1,42 @@
+diff --git a/node_modules/rc-select/es/Selector/Input.js b/node_modules/rc-select/es/Selector/Input.js
+index 3cad880..8c358a9 100644
+--- a/node_modules/rc-select/es/Selector/Input.js
++++ b/node_modules/rc-select/es/Selector/Input.js
+@@ -47,12 +47,12 @@ var Input = function Input(_ref, ref) {
+     autoFocus: autoFocus,
+     className: classNames("".concat(prefixCls, "-selection-search-input"), (_inputNode2 = inputNode) === null || _inputNode2 === void 0 ? void 0 : (_inputNode2$props = _inputNode2.props) === null || _inputNode2$props === void 0 ? void 0 : _inputNode2$props.className),
+     role: 'combobox',
+-    'aria-expanded': open,
++    'aria-expanded': open || false,
+     'aria-haspopup': 'listbox',
+-    'aria-owns': "".concat(id, "_list"),
++    'aria-owns': open ? "".concat(id, "_list") : undefined,
+     'aria-autocomplete': 'list',
+-    'aria-controls': "".concat(id, "_list"),
+-    'aria-activedescendant': activeDescendantId
++    'aria-controls': open ? "".concat(id, "_list") : undefined,
++    'aria-activedescendant': open ? activeDescendantId : undefined
+   }, attrs), {}, {
+     value: editable ? value : '',
+     maxLength: maxLength,
+diff --git a/node_modules/rc-select/lib/Selector/Input.js b/node_modules/rc-select/lib/Selector/Input.js
+index ed10aca..dea2e09 100644
+--- a/node_modules/rc-select/lib/Selector/Input.js
++++ b/node_modules/rc-select/lib/Selector/Input.js
+@@ -57,12 +57,12 @@ var Input = function Input(_ref, ref) {
+     autoFocus: autoFocus,
+     className: (0, _classnames.default)("".concat(prefixCls, "-selection-search-input"), (_inputNode2 = inputNode) === null || _inputNode2 === void 0 ? void 0 : (_inputNode2$props = _inputNode2.props) === null || _inputNode2$props === void 0 ? void 0 : _inputNode2$props.className),
+     role: 'combobox',
+-    'aria-expanded': open,
++    'aria-expanded': open || false,
+     'aria-haspopup': 'listbox',
+-    'aria-owns': "".concat(id, "_list"),
++    'aria-owns': open ? "".concat(id, "_list") : undefined,
+     'aria-autocomplete': 'list',
+-    'aria-controls': "".concat(id, "_list"),
+-    'aria-activedescendant': activeDescendantId
++    'aria-controls': open ? "".concat(id, "_list") : undefined,
++    'aria-activedescendant': open ? activeDescendantId : undefined
+   }, attrs), {}, {
+     value: editable ? value : '',
+     maxLength: maxLength,
