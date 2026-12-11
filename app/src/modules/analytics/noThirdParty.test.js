@@ -1,7 +1,7 @@
 // RQ-6204: the open-source analytics module sends nothing to a third party.
 import { describe, it, expect, vi } from "vitest";
 
-const posthog = vi.hoisted(() => ({ init: vi.fn(), capture: vi.fn(), identify: vi.fn(), people: { set: vi.fn() } }));
+const posthog = vi.hoisted(() => ({ init: vi.fn(), people: { set: vi.fn() } }));
 vi.mock("posthog-js", () => ({ default: posthog }));
 vi.mock("utils/AppUtils", () => ({ getAppDetails: () => ({ app_mode: "EXTENSION", app_version: "1" }) }));
 vi.mock("utils/EnvUtils", () => ({ isEnvAutomation: () => false }));
