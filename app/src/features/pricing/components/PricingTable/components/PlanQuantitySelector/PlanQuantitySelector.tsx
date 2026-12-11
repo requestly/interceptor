@@ -1,4 +1,4 @@
-import React, { useMemo, useEffect, useCallback } from "react";
+import React, { useMemo, useEffect, useCallback, useId } from "react";
 import { InputNumber, Select } from "antd";
 import { PRICING } from "features/pricing/constants/pricing";
 import { getUserAuthDetails } from "store/slices/global/user/selectors";
@@ -58,15 +58,24 @@ const QuantitySelect: React.FC<{
   options: PlanQuantityOption[];
   value: number;
   handleQuantityChange: (value: number, skipNotification?: boolean) => void;
-}> = ({ label, options, value, handleQuantityChange }) => (
-  <Select
-    className="pricing-plan-quantity-selector__select"
-    aria-label={label}
-    options={options}
-    value={value}
-    onChange={(val) => handleQuantityChange(val)}
-  />
-);
+}> = ({ label, options, value, handleQuantityChange }) => {
+  // antd copies aria-label onto the wrapper div too (not allowed there, WCAG 4.1.2); a <label> names only the input.
+  const id = useId();
+  return (
+    <>
+      <label htmlFor={id} className="visually-hidden">
+        {label}
+      </label>
+      <Select
+        id={id}
+        className="pricing-plan-quantity-selector__select"
+        options={options}
+        value={value}
+        onChange={(val) => handleQuantityChange(val)}
+      />
+    </>
+  );
+};
 
 export const PlanQuantitySelector: React.FC<PlanQuantitySelectorProps> = ({
   currentSeats,

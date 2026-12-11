@@ -27,8 +27,17 @@ const render = (columnPlanName: string, isNewCheckoutFlowEnabled: boolean) =>
   );
 
 describe("PlanQuantitySelector accessible name", () => {
-  it.each([true, false])("names the control after its plan (new checkout: %s)", (newCheckout) => {
-    expect(render("basic", newCheckout)).toContain('aria-label="Number of members for Basic plan"');
-    expect(render("professional", newCheckout)).toContain('aria-label="Number of members for Professional plan"');
+  it.each(["basic", "professional"])("new checkout: a <label> names the Select input only (%s)", (plan) => {
+    const html = render(plan, true);
+    const name = `Number of members for ${plan[0].toUpperCase()}${plan.slice(1)} plan`;
+    const labelFor = html.match(new RegExp(`<label for="([^"]+)"[^>]*>${name}</label>`))?.[1];
+    expect(labelFor).toBeTruthy();
+    expect(html).toMatch(new RegExp(`<input[^>]* id="${labelFor}"`));
+    expect(html).not.toContain('aria-label="Number of members');
+  });
+
+  it("old checkout: the InputNumber keeps its aria-label", () => {
+    expect(render("basic", false)).toContain('aria-label="Number of members for Basic plan"');
+    expect(render("professional", false)).toContain('aria-label="Number of members for Professional plan"');
   });
 });
