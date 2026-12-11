@@ -51,6 +51,8 @@ import {
   deleteNetworkRecordingRequests,
   undoNetworkRecordingOperation,
 } from "../networkRecording";
+import { buildMetadataReply, senderOrigin } from "../networkRecording/groupsPort";
+import { extraHeadersAvailable } from "../networkRecording/responseDetailsListeners";
 
 const toIdList = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
@@ -63,20 +65,30 @@ export const initExternalMessageListener = () => {
         // expose it so LTS can gate the "Incognito window" option before a start.
         Promise.all([isExtensionEnabled(), refreshIncognitoAllowedCache()])
           .then(([enabled, incognitoAllowed]) => {
-            sendResponse({
-              name: chrome.runtime.getManifest().name,
-              version: chrome.runtime.getManifest().version,
-              isExtensionEnabled: enabled,
-              incognitoAllowed,
-            });
+            sendResponse(
+              buildMetadataReply(
+                {
+                  name: chrome.runtime.getManifest().name,
+                  version: chrome.runtime.getManifest().version,
+                  isExtensionEnabled: enabled,
+                  incognitoAllowed,
+                },
+                extraHeadersAvailable()
+              )
+            );
           })
           .catch(() => {
-            sendResponse({
-              name: chrome.runtime.getManifest().name,
-              version: chrome.runtime.getManifest().version,
-              isExtensionEnabled: false,
-              incognitoAllowed: false,
-            });
+            sendResponse(
+              buildMetadataReply(
+                {
+                  name: chrome.runtime.getManifest().name,
+                  version: chrome.runtime.getManifest().version,
+                  isExtensionEnabled: false,
+                  incognitoAllowed: false,
+                },
+                extraHeadersAvailable()
+              )
+            );
           });
         return true;
 
@@ -84,6 +96,7 @@ export const initExternalMessageListener = () => {
         startNetworkRecording(message.payload?.url, message.payload?.config || {}, {
           tabId: sender.tab?.id,
           windowId: sender.tab?.windowId,
+          origin: senderOrigin(sender),
         }).then(sendResponse);
         return true;
 
@@ -131,7 +144,7 @@ export const initMessageHandler = () => {
 
       case CLIENT_MESSAGES.NETWORK_BODY_CAPTURED:
         // Network Interceptor v2: an XHR/Fetch body+headers captured by the SDK page script.
-        onNetworkBodyCaptured(sender.tab?.id, message.payload, sender.frameId);
+        onNetworkBodyCaptured(sender.tab?.id, message.payload, sender.frameId, sender.url);
         break;
 
       case CLIENT_MESSAGES.NETWORK_BODY_RECORDER_READY:

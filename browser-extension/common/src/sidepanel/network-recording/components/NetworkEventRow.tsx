@@ -1,5 +1,6 @@
 import React from "react";
 import { NetworkEntry } from "../types";
+import type { RowToggle } from "./GroupedRequestRow";
 
 const METHOD_COLORS: Record<string, string> = {
   GET: "#4CAF50",
@@ -32,17 +33,42 @@ interface NetworkEventRowProps {
   entry: NetworkEntry;
   typeDisplay: string;
   formatSize: (bytes: number | undefined) => string;
+  toggle?: RowToggle;
+  status?: number;
 }
 
-const NetworkEventRow: React.FC<NetworkEventRowProps> = ({ entry, typeDisplay, formatSize }) => {
+const NetworkEventRow: React.FC<NetworkEventRowProps> = ({
+  entry,
+  typeDisplay,
+  formatSize,
+  toggle,
+  status = entry.response.status,
+}) => {
   const { method, url } = entry.request;
-  const { status } = entry.response;
   const error = (entry as { _error?: string })._error;
   const isError = !!error;
   const { host, path } = splitUrl(url);
 
   return (
-    <div className={`network-row ${isError ? "network-row--error" : ""}`}>
+    <div
+      className={`network-row ${isError ? "network-row--error" : ""}${toggle ? " network-row--clickable" : ""}${
+        toggle?.open ? " network-row--open" : ""
+      }`}
+      {...(toggle
+        ? {
+            role: "button",
+            tabIndex: 0,
+            "aria-expanded": toggle.open,
+            "data-row-key": toggle.rowKey,
+            onClick: toggle.onToggle,
+            onKeyDown: (e: React.KeyboardEvent) => {
+              if (e.key !== "Enter" && e.key !== " ") return;
+              e.preventDefault();
+              toggle.onToggle();
+            },
+          }
+        : {})}
+    >
       <div className="row-main">
         <span className="method-badge" style={{ backgroundColor: METHOD_COLORS[method] || "#9E9E9E" }}>
           {method}

@@ -100,7 +100,7 @@ const applyCaps = (data, cfg) => {
   // startedMsAgo is the start's age on this page's monotonic clock, taken as it is posted, so a
   // grouped recording can file the request even if the wall clock steps in the meantime. postedAtHr
   // and postedAt let the service worker add the time the message spent in the relay.
-  const emit = ({ startedAtMonotonic, ...data }) =>
+  const emit = ({ startedAtMonotonic, requestBodyCopy, ...data }) =>
     postToExtension(
       CLIENT_MESSAGES.NETWORK_BODY_CAPTURED,
       applyCaps(
@@ -109,6 +109,7 @@ const applyCaps = (data, cfg) => {
           startedMsAgo: performance.now() - startedAtMonotonic,
           postedAtHr: performance.timeOrigin + performance.now(),
           postedAt: Date.now(),
+          ...(cfg.responseDetails >= 1 && requestBodyCopy ? { requestBodyDetails: requestBodyCopy } : {}),
         },
         cfg
       )
@@ -173,6 +174,9 @@ const applyCaps = (data, cfg) => {
             : undefined;
         const startedAtMonotonic = fetchStart ?? latestStart;
         const data = { ...rawData, startedAt: Date.now() - (now - startedAtMonotonic), startedAtMonotonic };
+        // Taken on every report so copies never outlive their call; sent only when START asks for it.
+        const requestBodyCopy = window.__rqRequestBodyCopies?.take(fetchStartKey(rawData.method, rawData.url));
+        if (requestBodyCopy) data.requestBodyCopy = requestBodyCopy;
         if (state === "buffering") {
           // Hold until START resolves the caps, then flush in order. Hard-cap the buffer so a tab
           // that is slow to START — or never will (a non-recorded tab the broad registration landed
@@ -232,6 +236,7 @@ const applyCaps = (data, cfg) => {
         state = "stopped";
         buffer = [];
         fetchStarts.clear();
+        window.__rqRequestBodyCopies?.close();
         return;
       }
       readyAttempts += 1;
@@ -255,12 +260,14 @@ const applyCaps = (data, cfg) => {
       const incoming = event.data.payload || {};
       if (typeof incoming.maxPayloadSize === "number") cfg.maxPayloadSize = incoming.maxPayloadSize;
       if (typeof incoming.ignoreMediaResponse === "boolean") cfg.ignoreMediaResponse = incoming.ignoreMediaResponse;
+      if (typeof incoming.responseDetails === "number") cfg.responseDetails = incoming.responseDetails;
       // Only the first START matters. "live" = already started (ignore the handshake's retried
       // READYs' duplicate STARTs); "stopped" = STOPped, or the handshake gave up before START
       // arrived (>6s, effectively never for a recorded tab) — don't resurrect either.
       if (state !== "buffering") return;
       registerInterceptorOnce(); // belt-and-suspenders: ensure armed even if the eager attempts raced the UMD
       stopReadyHandshake(); // got START — stop re-posting READY
+      if (!(cfg.responseDetails >= 1)) window.__rqRequestBodyCopies?.close();
       // Flush everything captured before START (the bootstrap requests), in arrival order, with the
       // now-resolved caps — then go live.
       const pending = buffer;
@@ -274,6 +281,7 @@ const applyCaps = (data, cfg) => {
       state = "stopped";
       buffer = [];
       fetchStarts.clear();
+      window.__rqRequestBodyCopies?.close();
     }
   });
 })();
