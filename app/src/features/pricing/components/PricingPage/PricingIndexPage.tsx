@@ -64,7 +64,7 @@ export const PricingIndexPage = () => {
           </div>
         )}
         <Layout.Header className="pricing-navbar">
-          <div className="pricing-navbar-content">
+          <nav className="pricing-navbar-content" aria-label="Account">
             <img
               className="logo"
               src={`/assets/media/common/${isBrowserStackIntegrationOn ? "RQ-BStack Logo.svg" : "rq_logo_full.svg"}`}
@@ -72,7 +72,7 @@ export const PricingIndexPage = () => {
               onClick={() => redirectToRules(navigate)}
             />
             <HeaderUser />
-          </div>
+          </nav>
         </Layout.Header>
         <div className="pricing-page-body-wrapper">
           <EnterpriseRequestBanner />
