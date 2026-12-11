@@ -111,6 +111,7 @@ const LINKS = {
   CONTACT_US_PAGE: getLinkWithMetadata("https://requestly.com/contact-us/"),
   // Book A Demo
   BOOK_A_DEMO: "https://www.browserstack.com/contact?utm_source=Requestly&utm_medium=redirect&utm_platform=external",
+  CONTACT_SALES: "https://www.browserstack.com/contact-sales",
 
   /** SUPPORT */
 
