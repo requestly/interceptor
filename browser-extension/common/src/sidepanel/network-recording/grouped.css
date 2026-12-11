@@ -658,6 +658,13 @@
   margin: 0 0 0 6px;
 }
 
+/* The row's top padding centres the text optically; the controls centre on the full row instead. */
+.gp-row > .gp-check-slot,
+.gp-row > .gp-action-slot {
+  align-self: stretch;
+  margin-top: -2.5px;
+}
+
 .gp-row > .gp-action-slot,
 .gp-group-header > .gp-action-slot {
   order: 2;
