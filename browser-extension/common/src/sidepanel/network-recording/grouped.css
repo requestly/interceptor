@@ -1088,6 +1088,11 @@
 
 .gp-dpanel::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
+}
+
+.gp-dpanel::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 .gp-dpanel::-webkit-scrollbar-thumb {
@@ -1244,7 +1249,9 @@
   padding: 0;
   color: var(--gp-link);
   font-family: var(--gp-mono);
+  text-align: left;
   text-decoration: underline;
+  overflow-wrap: anywhere;
 }
 
 .gp-redirect-tip {
