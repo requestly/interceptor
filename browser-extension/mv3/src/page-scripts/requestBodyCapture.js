@@ -13,7 +13,7 @@ import { copyFromText, REQUEST_BODY_COPY_CAP, RequestBodyCopies, shouldCopyReque
 
   const oversized = (size) => (size > REQUEST_BODY_COPY_CAP ? { size, truncated: true } : undefined);
 
-  // A copy, a promise of one, or undefined when the body cannot be copied faithfully without consuming it.
+  // A copy, a promise of one, or undefined when the body cannot be read without consuming it.
   const copyOf = (body) => {
     if (body === undefined || body === null) return copyFromText("");
     if (typeof body === "string") return copyFromText(body);
@@ -26,18 +26,26 @@ import { copyFromText, REQUEST_BODY_COPY_CAP, RequestBodyCopies, shouldCopyReque
     if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) {
       return oversized(body.byteLength) || new Response(body).text().then(copyFromText);
     }
-    // Serializing FormData reads every File and picks a fresh multipart boundary, so the copy would
-    // be costly and would not match the body the page sent.
+    if (body instanceof FormData) {
+      return oversized(formDataSize(body)) || new Response(body).text().then(copyFromText);
+    }
     return undefined;
   };
 
-  const copyOfRequest = (request) => {
-    if (/^multipart\//i.test(request.headers.get("content-type") || "")) return undefined;
-    return request
+  // A lower bound on the serialized size, so a large upload is never read just to be discarded.
+  const formDataSize = (form) => {
+    let size = 0;
+    form.forEach((value, name) => {
+      size += name.length + (typeof value === "string" ? value.length : value.size);
+    });
+    return size;
+  };
+
+  const copyOfRequest = (request) =>
+    request
       .clone()
       .blob()
       .then((blob) => oversized(blob.size) || blob.text().then(copyFromText));
-  };
 
   const record = (key, read) => {
     if (copies.isClosed) return undefined;

@@ -33,12 +33,7 @@
   color-scheme: dark;
   background: var(--gp-bg);
   color: var(--gp-text);
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 12px;
   line-height: 16px;
 }
@@ -808,12 +803,7 @@
   border: 1px solid var(--gp-menu-border);
   border-radius: 6px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 11.5px;
 }
 
@@ -1026,26 +1016,7 @@
   cursor: pointer;
 }
 
-.gp-row-toggle {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  align-self: stretch;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.gp-row-toggle:focus-visible {
-  outline: none;
-}
-
-.gp-row:has(.gp-row-toggle:focus-visible),
+.gp-row--clickable:focus-visible,
 .network-row--clickable:focus-visible {
   outline: 1px solid var(--gp-blue-text);
   outline-offset: -1px;
