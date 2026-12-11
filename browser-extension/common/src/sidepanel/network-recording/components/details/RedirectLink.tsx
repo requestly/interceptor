@@ -33,6 +33,16 @@ const RedirectLink: React.FC<{ target: RedirectTarget; onOpen: (index: number) =
     return () => window.removeEventListener("scroll", hide, true);
   }, [anchor]);
 
+  if (target.index === undefined) {
+    return (
+      <div className="gp-dempty">
+        No body. Redirects to <span className="gp-redirect-url">{target.url}</span>, which was not kept in these
+        details.
+      </div>
+    );
+  }
+  const { index } = target;
+
   return (
     <div className="gp-dempty">
       No body. Redirects to{" "}
@@ -41,13 +51,13 @@ const RedirectLink: React.FC<{ target: RedirectTarget; onOpen: (index: number) =
           type="button"
           className="gp-redirect-link"
           aria-describedby={tipId}
-          onClick={() => onOpen(target.index)}
+          onClick={() => onOpen(index)}
           onMouseEnter={show}
           onMouseLeave={hide}
           onFocus={show}
           onBlur={hide}
         >
-          {target.method} {pathLabel(target.url)}
+          {[target.method, pathLabel(target.url)].filter(Boolean).join(" ")}
         </button>
         <span
           ref={tipRef}
@@ -55,7 +65,7 @@ const RedirectLink: React.FC<{ target: RedirectTarget; onOpen: (index: number) =
           id={tipId}
           className={`gp-redirect-tip ${anchor ? "gp-redirect-tip--open" : ""}`}
         >
-          {target.method} {target.url}
+          {[target.method, target.url].filter(Boolean).join(" ")}
         </span>
       </span>
       .

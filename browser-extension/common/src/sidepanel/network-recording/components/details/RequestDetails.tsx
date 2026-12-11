@@ -24,6 +24,9 @@ const RequestDetails: React.FC<RequestDetailsProps> = ({ entry, index, tab, onTa
     <div className="gp-details">
       <DetailsTabs tab={tab} status={item.status} failed={item.failed} panelId={panelId} onChange={onTabChange} />
       <div role="tabpanel" id={panelId} className="gp-dpanel">
+        {item.truncated && (
+          <p className="gp-dnotice">Some redirects are missing: the details were too large to keep them all.</p>
+        )}
         {tab === "response" ? (
           <>
             <BodyViewer

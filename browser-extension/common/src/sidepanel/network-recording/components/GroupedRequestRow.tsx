@@ -17,28 +17,24 @@ export const statusClass = (status: number, failed: boolean): string => {
   return "gp-status--ok";
 };
 
-/** Response-details recordings: the row body opens details. Clicks on the checkbox and ⋮ do not. */
+/**
+ * Response-details recordings: a click anywhere on the row opens details, except on the checkbox and ⋮.
+ * Keyboard users reach the toggle as a button over method, path and status, so no control sits inside it.
+ */
 export interface RowToggle {
   open: boolean;
   rowKey: string;
   onToggle: () => void;
 }
 
-const toggleProps = (toggle: RowToggle | undefined) =>
-  toggle
-    ? {
-        role: "button",
-        tabIndex: 0,
-        "aria-expanded": toggle.open,
-        "data-row-key": toggle.rowKey,
-        onClick: toggle.onToggle,
-        onKeyDown: (e: React.KeyboardEvent) => {
-          if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
-          e.preventDefault();
-          toggle.onToggle();
-        },
-      }
-    : {};
+const RowMain: React.FC<{ toggle?: RowToggle; children: React.ReactNode }> = ({ toggle, children }) =>
+  toggle ? (
+    <button type="button" className="gp-row-toggle" aria-expanded={toggle.open}>
+      {children}
+    </button>
+  ) : (
+    <>{children}</>
+  );
 
 const stopRowToggle = (e: React.SyntheticEvent) => e.stopPropagation();
 
@@ -77,7 +73,8 @@ const GroupedRequestRow: React.FC<GroupedRequestRowProps> = ({
       ]
         .filter(Boolean)
         .join(" ")}
-      {...toggleProps(toggle)}
+      data-row-key={toggle?.rowKey}
+      onClick={toggle?.onToggle}
     >
       <span className="gp-check-slot" onClick={toggle ? stopRowToggle : undefined}>
         {selection && (
@@ -90,18 +87,16 @@ const GroupedRequestRow: React.FC<GroupedRequestRowProps> = ({
           />
         )}
       </span>
-      <span className={`gp-method ${METHOD_CLASS[method] ?? ""}`}>{method}</span>
-      <span className="gp-row-path" title={url}>
-        {label}
-      </span>
-      <span className={`gp-status ${statusClass(status, !!error)}`} title={error || undefined}>
-        {error ? "ERR" : status}
-      </span>
-      <span
-        className="gp-action-slot"
-        onClick={toggle ? stopRowToggle : undefined}
-        onKeyDown={toggle ? stopRowToggle : undefined}
-      >
+      <RowMain toggle={toggle}>
+        <span className={`gp-method ${METHOD_CLASS[method] ?? ""}`}>{method}</span>
+        <span className="gp-row-path" title={url}>
+          {label}
+        </span>
+        <span className={`gp-status ${statusClass(status, !!error)}`} title={error || undefined}>
+          {error ? "ERR" : status}
+        </span>
+      </RowMain>
+      <span className="gp-action-slot" onClick={toggle ? stopRowToggle : undefined}>
         {renderMenu?.(setMenuOpen)}
       </span>
     </div>
@@ -120,14 +115,17 @@ export const ChainRow: React.FC<{
     className={["gp-row", "gp-row--chain", "gp-row--clickable", toggle.open ? "gp-row--open" : ""]
       .filter(Boolean)
       .join(" ")}
-    {...toggleProps(toggle)}
+    data-row-key={toggle.rowKey}
+    onClick={toggle.onToggle}
   >
     <span className="gp-check-slot" />
-    <span className={`gp-method ${METHOD_CLASS[method] ?? ""}`}>{method}</span>
-    <span className="gp-row-path" title={url}>
-      {rowLabel(url, resourceType)}
-    </span>
-    <span className={`gp-status ${statusClass(status, false)}`}>{status}</span>
+    <RowMain toggle={toggle}>
+      <span className={`gp-method ${METHOD_CLASS[method] ?? ""}`}>{method}</span>
+      <span className="gp-row-path" title={url}>
+        {rowLabel(url, resourceType)}
+      </span>
+      <span className={`gp-status ${statusClass(status, false)}`}>{status}</span>
+    </RowMain>
     <span className="gp-action-slot" />
   </div>
 );

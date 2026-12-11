@@ -168,9 +168,10 @@ export const queryParams = (url: string): QueryParam[] => {
   }
 };
 
+/** A target with no index was dropped from a truncated chain, so it cannot be opened. */
 export interface RedirectTarget {
-  index: number;
-  method: string;
+  index?: number;
+  method?: string;
   url: string;
 }
 
@@ -179,6 +180,8 @@ export interface ChainItemDetails {
   status: number;
   statusText: string;
   failed: boolean;
+  /** Hops after the last kept one were dropped to fit the size cap. */
+  truncated: boolean;
   request: {
     method: string;
     url: string;
@@ -196,6 +199,14 @@ export interface ChainItemDetails {
   };
 }
 
+const resolveLocation = (location: string, base: string): string => {
+  try {
+    return new URL(location, base).href;
+  } catch {
+    return location;
+  }
+};
+
 /** Everything one chain item's details show. Computed only for the open row. */
 export const chainItemDetails = (entry: DetailsEntry, index: number): ChainItemDetails => {
   const details = v1Of(entry);
@@ -207,11 +218,13 @@ export const chainItemDetails = (entry: DetailsEntry, index: number): ChainItemD
   if (safeIndex < hops.length) {
     const hop = hops[safeIndex];
     const next = rows[safeIndex + 1];
+    const cut = !!details?.truncated && safeIndex === hops.length - 1;
     return {
       index: safeIndex,
       status: hop.response.status,
       statusText: hop.response.statusText,
       failed: false,
+      truncated: !!details?.truncated,
       request: {
         method: hop.request.method,
         url: hop.request.url,
@@ -224,7 +237,9 @@ export const chainItemDetails = (entry: DetailsEntry, index: number): ChainItemD
         headers: hop.response.headers,
         cookies: showCookies ? hop.response.cookies : null,
         body: { kind: "message", message: NO_BODY },
-        redirectsTo: { index: next.index, method: next.method, url: next.url },
+        redirectsTo: cut
+          ? { url: resolveLocation(hop.response.location, hop.request.url) }
+          : { index: next.index, method: next.method, url: next.url },
       },
     };
   }
@@ -237,6 +252,7 @@ export const chainItemDetails = (entry: DetailsEntry, index: number): ChainItemD
     status: entry.response.status,
     statusText: entry.response.statusText || "",
     failed: !!entry._error,
+    truncated: !!details?.truncated,
     request: {
       method,
       url,
@@ -307,7 +323,8 @@ export const MATCH_CAP = 999;
 export const matchLabel = (current: number, total: number, cap: number = MATCH_CAP): string => {
   if (total === 0) return "No matches";
   const shownTotal = total > cap ? `${cap}+` : String(total);
-  return `${current} of ${shownTotal}`;
+  const shownCurrent = current > cap ? `${cap}+` : String(current);
+  return `${shownCurrent} of ${shownTotal}`;
 };
 
 export const pathLabel = (url: string): string => {

@@ -97,14 +97,17 @@ const BodyViewer: React.FC<BodyViewerProps> = ({ label, view, fallback }) => {
   useEffect(() => {
     const editor = editorRef.current?.view;
     if (!editor) return;
-    editor.dispatch({ effects: setSearchQuery.of(searchQuery) });
+    // Opening a closed panel seeds the query from the selection, so open it first and then set ours.
+    if (applied && !searchPanelOpen(editor.state)) openSearchPanel(editor);
+    editor.dispatch({
+      effects: setSearchQuery.of(searchQuery),
+      ...(applied ? { selection: EditorSelection.cursor(0) } : {}),
+    });
     if (!applied) {
       setCurrent(0);
       setTotal(0);
       return;
     }
-    if (!searchPanelOpen(editor.state)) openSearchPanel(editor);
-    editor.dispatch({ selection: EditorSelection.cursor(0) });
     setTotal(countMatches(editor, searchQuery));
     setCurrent(findNext(editor) ? currentIndexAt(editor) : 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps

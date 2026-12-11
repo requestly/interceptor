@@ -888,7 +888,7 @@ describe("webRequest request bodies", () => {
     recorder: ResponseDetailsRecorder,
     requestId: string,
     requestBody: unknown,
-    { method = "POST", contentType = "application/x-www-form-urlencoded" } = {}
+    { method = "POST", contentType = "application/x-www-form-urlencoded" as string | null } = {}
   ) => {
     const event = sideRequest(requestId, {
       type: "main_frame",
@@ -897,7 +897,7 @@ describe("webRequest request bodies", () => {
       requestBody,
     });
     recorder.onBeforeRequest(event as any);
-    recorder.onBeforeSendHeaders(requestId, [{ name: "Content-Type", value: contentType }]);
+    recorder.onBeforeSendHeaders(requestId, contentType ? [{ name: "Content-Type", value: contentType }] : []);
     recorder.onCompleted({
       ...event,
       statusCode: 200,
@@ -980,6 +980,12 @@ describe("webRequest request bodies", () => {
       ["not-captured", "not-captured", "not-captured", "empty"]
     );
     assert.ok(delivered.slice(0, 3).every((e) => asV1(e).request.body.text === undefined));
+  });
+
+  it("form data with no request Content-Type is not-captured, not labelled urlencoded", () => {
+    const { recorder, delivered } = makeRecorder();
+    navigation(recorder, "nc", { formData: { a: ["1"] } }, { contentType: null });
+    assert.deepEqual(asV1(delivered[0]).request.body, { state: "not-captured", mimeType: "", size: -1 });
   });
 
   it("a multipart form POST is not-captured with its own content type, not rebuilt as urlencoded", () => {
@@ -1125,10 +1131,16 @@ const runRecording = (flagged: boolean, grouped: boolean) => {
   const webRequest = (
     requestId: string,
     url: string,
-    { method = "GET", type = "script", requestBody }: { method?: string; type?: string; requestBody?: unknown } = {}
+    {
+      method = "GET",
+      type = "script",
+      requestBody,
+      requestHeaders = [],
+    }: { method?: string; type?: string; requestBody?: unknown; requestHeaders?: { name: string; value: string }[] } = {}
   ) => {
     const event = { requestId, tabId: TAB, frameId: 0, method, url, type, timeStamp: clock - 30 };
     recorder?.onBeforeRequest({ ...event, requestBody } as any);
+    if (requestHeaders.length) recorder?.onBeforeSendHeaders(requestId, requestHeaders);
     recorder?.onCompleted({ ...event, timeStamp: clock, statusCode: 200, responseHeaders: [] });
     const entry = buildCompletedEntry(
       { ...event, timeStamp: clock, statusCode: 200, responseHeaders: [] } as any,
@@ -1203,6 +1215,7 @@ describe("invariant I1", () => {
           method: "POST",
           type: "main_frame",
           requestBody: { formData: { a: ["1", "2"] } },
+          requestHeaders: [{ name: "Content-Type", value: "application/x-www-form-urlencoded" }],
         });
         advance(100);
         return { ...run, summary: run.stop() };

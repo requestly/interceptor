@@ -141,6 +141,22 @@ describe("chain item details", () => {
     assert.equal(item.response.cookies.length, 0);
   });
 
+  it("a truncated chain: the last kept hop names its real Location target, which cannot be opened", () => {
+    const cut = entry({
+      _details: details({
+        truncated: true,
+        redirects: [
+          hop("GET", "https://app.test/a", 302, "https://app.test/b"),
+          hop("GET", "https://app.test/b", 302, "/c?x=1"),
+        ],
+      }),
+    });
+    assert.deepEqual(chainItemDetails(cut, 0).response.redirectsTo, { index: 1, method: "GET", url: "https://app.test/b" });
+    assert.deepEqual(chainItemDetails(cut, 1).response.redirectsTo, { url: "https://app.test/c?x=1" });
+    assert.equal(chainItemDetails(cut, 2).truncated, true);
+    assert.equal(chainItemDetails(redirected, 0).truncated, false);
+  });
+
   it("the final item: GET payload rule, query parameters, cookies and the response body", () => {
     const item = chainItemDetails(redirected, 1);
     assert.deepEqual(item.request.body, { kind: "message", message: bodylessPayload("GET") });
@@ -217,5 +233,7 @@ describe("body search", () => {
     assert.equal(matchLabel(1, 2), "1 of 2");
     assert.equal(matchLabel(0, 0), "No matches");
     assert.equal(matchLabel(3, 1000), "3 of 999+");
+    assert.equal(matchLabel(1000, 1000), "999+ of 999+");
+    assert.equal(matchLabel(999, 1000), "999 of 999+");
   });
 });

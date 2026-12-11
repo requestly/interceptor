@@ -1312,9 +1312,11 @@ export const getNetworkRecordingState = (tabId: number): NetworkRecordingPanelSt
     };
   }
 
+  const buffered = recordingEntries.get(tabId) || [];
+  const held = recording.details;
   return {
     active: true,
-    entries: recordingEntries.get(tabId) || [],
+    entries: held ? buffered.filter((entry) => !held.isHeld(entry)) : buffered,
     startTime: recording.startTime,
     url: recording.url,
     ...(recording.session ? { groupsEnabled: true as const, view: recording.session.view() } : {}),

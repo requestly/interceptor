@@ -1026,7 +1026,26 @@
   cursor: pointer;
 }
 
-.gp-row--clickable:focus-visible,
+.gp-row-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gp-row-toggle:focus-visible {
+  outline: none;
+}
+
+.gp-row:has(.gp-row-toggle:focus-visible),
 .network-row--clickable:focus-visible {
   outline: 1px solid var(--gp-blue-text);
   outline-offset: -1px;
@@ -1139,6 +1158,15 @@
 }
 
 .gp-dempty {
+  color: var(--gp-muted);
+}
+
+.gp-redirect-url {
+  word-break: break-all;
+}
+
+.gp-dnotice {
+  margin: 0 0 8px;
   color: var(--gp-muted);
 }
 

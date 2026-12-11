@@ -392,9 +392,10 @@ const webRequestFirstBody = (record: SideRecord | undefined): BodyInfo => {
   if (!copy) return { state: "not-captured", mimeType: "", size: -1 };
   const headers = (record!.hops.length ? record!.hops[0].request.headers : record!.current.headers) || [];
   const headerMime = contentType(headers);
-  // Chrome also reports multipart bodies as formData, with file fields reduced to their names.
-  if (copy.mimeType === FORM_MIME && headerMime && baseMime(headerMime) !== FORM_MIME) {
-    return { state: "not-captured", mimeType: headerMime, size: -1 };
+  // Chrome also reports multipart bodies as formData, with file fields reduced to their names, so
+  // without an urlencoded Content-Type the rebuilt text cannot be trusted.
+  if (copy.mimeType === FORM_MIME && (!headerMime || baseMime(headerMime) !== FORM_MIME)) {
+    return { state: "not-captured", mimeType: headerMime || "", size: -1 };
   }
   return { ...copy, mimeType: copy.mimeType ?? headerMime };
 };
