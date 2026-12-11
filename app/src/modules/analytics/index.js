@@ -1,7 +1,6 @@
 import { getAppDetails } from "utils/AppUtils";
 import { SYNCING } from "./events/features/constants";
 import Logger from "lib/logger";
-import posthogIntegration from "./integrations/posthog";
 import localIntegration from "./integrations/local";
 import { isEnvAutomation } from "utils/EnvUtils";
 import { WorkspaceType } from "features/workspaces/types";
@@ -48,7 +47,6 @@ export const trackEvent = (name, params, config) => {
   newParams.workspaceMembersCount = window.workspaceMembersCount ?? null;
 
   Logger.log(`[analytics.trackEvent] name=${name}`, { params, config });
-  posthogIntegration.trackEvent(name, newParams);
 };
 
 export const trackAttr = (name, value) => {
@@ -59,7 +57,6 @@ export const trackAttr = (name, value) => {
   name = name?.toLowerCase();
   Logger.log(`[analytics.trackAttr] name=${name} params=${value}`);
 
-  posthogIntegration.trackAttr(name, value);
   localIntegration.trackAttr(name, value);
 };
 
@@ -68,7 +65,6 @@ export const initIntegrations = (user, dispatch) => {
     return;
 
   if (window.top === window.self) {
-    posthogIntegration.init(user);
     localIntegration.init(null, dispatch);
   }
 };
