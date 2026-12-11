@@ -38,7 +38,12 @@
       const isHeadless =
         window.navigator.webdriver === true || /HeadlessChrome/.test(window.navigator.userAgent) === true;
 
-      if (!isHeadless && "https://app.requestly.io/goodbye/" === window.location.href && deviceId) {
+      if (
+        !isHeadless &&
+        "https://app.requestly.io/goodbye/" === window.location.href &&
+        deviceId &&
+        localStorage.getItem("dataCollectionStatus") !== "disabled"
+      ) {
         const a = { api_key: "6d37003f0cdb1921422bc474c634c135", events: [eventObject], user_properties: attributes };
         const b = new Blob([JSON.stringify(a)]);
         navigator.sendBeacon("https://api2.amplitude.com/2/httpapi", b);
@@ -82,16 +87,22 @@
     <script>
       window.global = window;
     </script>
-    <!-- Global site tag (gtag.js) - Google Analytics -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-7FZEBFLWK0"></script>
+    <!-- Global site tag (gtag.js) - Google Analytics. Not loaded when the user opted out in
+         Settings > "Help improve Requestly" (RQ-6206). -->
     <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag() {
-        dataLayer.push(arguments);
-      }
-      gtag("js", new Date());
+      if (localStorage.getItem("dataCollectionStatus") !== "disabled") {
+        var gaScript = document.createElement("script");
+        gaScript.async = true;
+        gaScript.src = "https://www.googletagmanager.com/gtag/js?id=G-7FZEBFLWK0";
+        document.head.appendChild(gaScript);
 
-      gtag("config", "G-7FZEBFLWK0");
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = function () {
+          dataLayer.push(arguments);
+        };
+        gtag("js", new Date());
+        gtag("config", "G-7FZEBFLWK0");
+      }
     </script>
 
     <style type="text/css">
