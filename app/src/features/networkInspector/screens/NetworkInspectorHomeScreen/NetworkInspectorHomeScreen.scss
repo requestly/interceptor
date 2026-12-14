@@ -152,6 +152,28 @@
           font-size: var(--requestly-font-size-sm, 13px);
           line-height: var(--requestly-font-line-height-sm, 20px);
         }
+
+        // Subtle until the video is hovered or the button has focus.
+        .network-inspector-video-toggle {
+          position: absolute;
+          right: 12px;
+          bottom: 12px;
+          display: flex;
+          padding: 4px;
+          border: none;
+          border-radius: 50%;
+          background: rgba(0, 0, 0, 0.5);
+          color: var(--requestly-color-text-default, #fff);
+          font-size: 24px;
+          cursor: pointer;
+          opacity: 0.4;
+          transition: opacity 0.2s;
+        }
+
+        &:hover .network-inspector-video-toggle,
+        .network-inspector-video-toggle:focus-visible {
+          opacity: 1;
+        }
       }
 
       .network-inspector-video-player {
