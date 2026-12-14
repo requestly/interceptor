@@ -14,7 +14,8 @@ export const NetworkInspectorHomeScreen: React.FC = () => {
   const [showDevtoolsShortcut, setShowDevtoolsShortcut] = useState(false);
   const devtoolsShortcutDisplayTimerRef = useRef<NodeJS.Timeout>();
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [isVideoPaused, setIsVideoPaused] = useState(false);
+  // A video starts paused; onPlay switches this when autoplay starts (a browser can block autoplay).
+  const [isVideoPaused, setIsVideoPaused] = useState(true);
   const hotkey = navigator.userAgent.includes("Macintosh") ? ["⌘", "Option", "J"] : ["Ctrl", "Shift", "J"];
 
   const renderHotKey = (
