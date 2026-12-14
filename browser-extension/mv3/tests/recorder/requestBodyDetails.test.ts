@@ -1,6 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { capturesRequestBody, requestBodyDetails } from "../../src/page-scripts/requestBodyDetails";
+import {
+  bodyChars,
+  BUFFERED_BODY_CHARS_CAP,
+  capturesRequestBody,
+  requestBodyDetails,
+} from "../../src/page-scripts/requestBodyDetails";
 import { buildSdkEntry } from "../../src/service-worker/services/networkRecording/harBuilder";
 import { pageRequestBody } from "../../src/service-worker/services/networkRecording/responseDetails";
 import { utf8ByteLength } from "common/networkRecordingProtocol";
@@ -57,11 +62,24 @@ describe("request body details from the web-sdk", () => {
     assert.equal(state({ error: "unreadable" }), "not-captured");
   });
 
-  it("asks the SDK for bodies only after START with details", () => {
-    assert.equal(capturesRequestBody("live", DETAILS), true);
-    assert.equal(capturesRequestBody("buffering", DETAILS), false);
-    assert.equal(capturesRequestBody("stopped", DETAILS), false);
-    [undefined, 0].forEach((gate) => assert.equal(capturesRequestBody("live", gate), false, String(gate)));
+  it("after START, asks the SDK for bodies only for a details recording", () => {
+    assert.equal(capturesRequestBody("live", DETAILS, 0), true);
+    [undefined, 0].forEach((gate) => assert.equal(capturesRequestBody("live", gate, 0), false, String(gate)));
+    assert.equal(capturesRequestBody("stopped", DETAILS, 0), false);
+  });
+
+  it("before START, reads bodies for the buffer up to its cap", () => {
+    assert.equal(capturesRequestBody("buffering", undefined, 0), true);
+    assert.equal(capturesRequestBody("buffering", undefined, BUFFERED_BODY_CHARS_CAP - 1), true);
+    assert.equal(capturesRequestBody("buffering", undefined, BUFFERED_BODY_CHARS_CAP), false);
+  });
+
+  it("a buffered body is dropped at flush when START did not ask for details", () => {
+    const buffered = { method: "PUT", requestBody: { text: "a=1", size: 3 } };
+    assert.equal(bodyChars(buffered), 3);
+    assert.equal(bodyChars({}), 0);
+    assert.equal(requestBodyDetails(undefined, buffered.method, buffered.requestBody), undefined);
+    assert.deepEqual(requestBodyDetails(DETAILS, buffered.method, buffered.requestBody), { text: "a=1", size: 3 });
   });
 
   it("counts UTF-8 bytes as TextEncoder does", () => {

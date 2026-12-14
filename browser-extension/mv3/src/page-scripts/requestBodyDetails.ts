@@ -16,9 +16,23 @@ export interface RequestBodyDetails {
   truncated?: boolean;
 }
 
-/** Whether the SDK should read request bodies: only while live for a recording that asked for details. */
-export const capturesRequestBody = (state: string, responseDetails: number | undefined): boolean =>
-  state === "live" && responseDetails >= 1;
+export const BUFFERED_BODY_CHARS_CAP = 16 * 1024 * 1024;
+
+/**
+ * Whether the SDK should read a request body. Live: only for a recording that asked for details.
+ * Before START it is not known yet, so bodies are read for the buffer up to a total size; the buffer
+ * ends at START, or when the READY handshake gives up on a tab that is not recorded.
+ */
+export const capturesRequestBody = (
+  state: string,
+  responseDetails: number | undefined,
+  bufferedBodyChars: number
+): boolean => {
+  if (state === "live") return responseDetails >= 1;
+  return state === "buffering" && bufferedBodyChars < BUFFERED_BODY_CHARS_CAP;
+};
+
+export const bodyChars = (capture: { requestBody?: SdkRequestBody }): number => capture.requestBody?.text?.length ?? 0;
 
 const METHODS_WITHOUT_DETAILS_BODY = ["GET", "HEAD", "POST"];
 

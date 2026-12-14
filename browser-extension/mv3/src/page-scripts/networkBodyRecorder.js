@@ -1,6 +1,6 @@
 import { CLIENT_MESSAGES, EXTENSION_MESSAGES } from "common/constants";
 import { fetchCallKey, fetchStartKey, FetchStarts } from "./fetchStarts";
-import { capturesRequestBody, requestBodyDetails } from "./requestBodyDetails";
+import { bodyChars, capturesRequestBody, requestBodyDetails } from "./requestBodyDetails";
 
 /**
  * MAIN-world page script for Network Interceptor v2 — body + header capture for XHR/Fetch.
@@ -79,6 +79,7 @@ const applyCaps = (data, cfg) => {
   let state = "buffering";
   let registered = false;
   let buffer = [];
+  let bufferedBodyChars = 0;
   // Init default; overwritten by the SW's resolved value on the START signal (keep in sync with
   // DEFAULT_MAX_PAYLOAD_SIZE in networkRecording/index.ts).
   let cfg = { maxPayloadSize: 10 * 1024 * 1024, ignoreMediaResponse: true };
@@ -160,7 +161,8 @@ const applyCaps = (data, cfg) => {
     if (typeof Requestly === "undefined" || !Requestly?.Network?.intercept) return; // UMD not present yet
     registered = true;
     // overrideResponse=false → observe only, never block/alter the real response. The SDK asks
-    // captureRequestBody per call, so bodies are read only once START has asked for details.
+    // captureRequestBody per call before reading: after START only for a details recording, and
+    // before it for the buffer (bounded; emit drops them if START did not ask for details).
     Requestly.Network.intercept(
       /.*/,
       (rawData) => {
@@ -179,7 +181,9 @@ const applyCaps = (data, cfg) => {
         const startedAtMonotonic = fetchStart ?? latestStart;
         const { requestBody, ...report } = rawData;
         const data = { ...report, startedAt: Date.now() - (now - startedAtMonotonic), startedAtMonotonic };
-        if (requestBody && capturesRequestBody(state, cfg.responseDetails)) data.requestBody = requestBody;
+        if (requestBody && capturesRequestBody(state, cfg.responseDetails, bufferedBodyChars)) {
+          data.requestBody = requestBody;
+        }
         if (state === "buffering") {
           // Hold until START resolves the caps, then flush in order. Hard-cap the buffer so a tab
           // that is slow to START — or never will (a non-recorded tab the broad registration landed
@@ -187,12 +191,16 @@ const applyCaps = (data, cfg) => {
           // most recent MAX_BUFFERED_ENTRIES; drop the oldest. (Kept raw, not pre-capped, so the
           // flush applies the START-resolved maxPayloadSize — capping here would use the default.)
           buffer.push(data);
-          if (buffer.length > MAX_BUFFERED_ENTRIES) buffer.shift();
+          bufferedBodyChars += bodyChars(data);
+          if (buffer.length > MAX_BUFFERED_ENTRIES) bufferedBodyChars -= bodyChars(buffer.shift());
           return;
         }
         emit(data); // live
       },
-      { overrideResponse: false, captureRequestBody: () => capturesRequestBody(state, cfg.responseDetails) }
+      {
+        overrideResponse: false,
+        captureRequestBody: () => capturesRequestBody(state, cfg.responseDetails, bufferedBodyChars),
+      }
     );
     timeFetchCalls();
     // Pull-based handshake: announce readiness so the SW sends START (with resolved caps) now that
@@ -238,6 +246,7 @@ const applyCaps = (data, cfg) => {
         stopReadyHandshake();
         state = "stopped";
         buffer = [];
+        bufferedBodyChars = 0;
         fetchStarts.clear();
         return;
       }
@@ -273,6 +282,7 @@ const applyCaps = (data, cfg) => {
       // now-resolved caps — then go live.
       const pending = buffer;
       buffer = [];
+      bufferedBodyChars = 0;
       state = "live";
       pending.forEach(emit);
     } else if (event.data.action === EXTENSION_MESSAGES.STOP_NETWORK_BODY_CAPTURE) {
@@ -281,6 +291,7 @@ const applyCaps = (data, cfg) => {
       stopReadyHandshake();
       state = "stopped";
       buffer = [];
+      bufferedBodyChars = 0;
       fetchStarts.clear();
     }
   });
