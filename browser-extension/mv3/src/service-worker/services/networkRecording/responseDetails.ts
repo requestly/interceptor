@@ -138,17 +138,23 @@ const emptyBody = (mimeType = ""): BodyInfo => ({ state: "empty", mimeType, size
 
 const contentType = (headers: HarHeader[]): string => headerValues(headers, "content-type")[0] || "";
 
+const BINARY_CONTROL = /[\u0000-\u0008\u000B\u000E-\u001F\u007F]/;
+
 /** A non-POST request body copied by the details page script, capped there at 2 MB. */
 export interface CapturedRequestBody {
   text?: string;
   size: number;
   truncated?: boolean;
+  binary?: boolean;
+  contentType?: string;
 }
 
 /** R3, R4: the body of the request a page capture's `entry.request` describes. */
 export const pageRequestBody = (entry: NetworkHarEntry, captured: CapturedRequestBody | undefined): BodyInfo => {
   const { method } = entry.request;
-  const mimeType = entry.request.postData?.mimeType || contentType(entry.request.headers);
+  // The SDK gives the type the browser sends when the page sets none (FormData's multipart boundary).
+  const mimeType =
+    entry.request.postData?.mimeType || contentType(entry.request.headers) || captured?.contentType || "";
   if (isBodylessMethod(method)) return emptyBody(mimeType);
   if (method.toUpperCase() === "POST") {
     if ((entry._truncated || []).includes(REQUEST_TOO_LARGE)) return { state: "too-large", mimeType, size: -1 };
@@ -156,12 +162,16 @@ export const pageRequestBody = (entry: NetworkHarEntry, captured: CapturedReques
     return text ? { state: "captured", mimeType, size: utf8ByteLength(text) } : emptyBody(mimeType);
   }
   if (!captured || typeof captured.size !== "number") return { state: "not-captured", mimeType, size: -1 };
+  if (captured.binary) {
+    return captured.size === 0 ? emptyBody(mimeType) : { state: "binary", mimeType, size: captured.size };
+  }
   if (captured.truncated || captured.size > REQUEST_BODY_TEXT_CAP || typeof captured.text !== "string") {
     return captured.size === 0 && !captured.truncated
       ? emptyBody(mimeType)
       : { state: "too-large", mimeType, size: captured.size };
   }
   if (captured.text === "") return emptyBody(mimeType);
+  if (BINARY_CONTROL.test(captured.text)) return { state: "binary", mimeType, size: captured.size };
   return { state: "captured", mimeType, size: utf8ByteLength(captured.text), text: captured.text };
 };
 
@@ -176,7 +186,6 @@ export interface WebRequestBody {
 export type WebRequestBodyCopy = Omit<BodyInfo, "mimeType"> & { mimeType?: string };
 
 const FORM_MIME = "application/x-www-form-urlencoded";
-const BINARY_CONTROL = /[\u0000-\u0008\u000B\u000E-\u001F\u007F]/;
 
 const textCopy = (text: string): WebRequestBodyCopy => {
   if (text === "") return { state: "empty", size: 0 };

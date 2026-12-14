@@ -712,13 +712,32 @@ export const initNetworkRecordingPort = () => {
 // guaranteed evaluated before the recorder reads the global `Requestly`.
 const BODY_RECORDER_SCRIPT_ID = "network-recording-body-recorder";
 
+const BODY_RECORDER_SDK = "libs/requestly-web-sdk.js";
+const BODY_RECORDER_DETAILS_FLAG = "page-scripts/networkBodyRecorderDetails.ps.js";
+const BODY_RECORDER = "page-scripts/networkBodyRecorder.ps.js";
+
+// The flag script tells pages that a details recording is running, so they read request bodies for
+// the pre-START buffer only then: no tab reads bodies while every recording is without details.
+const bodyRecorderScriptFiles = (): string[] => {
+  const detailsRecording = Array.from(activeRecordings.values()).some(
+    (recording) => recording.config.recordAjax !== false && recording.details
+  );
+  return [BODY_RECORDER_SDK, ...(detailsRecording ? [BODY_RECORDER_DETAILS_FLAG] : []), BODY_RECORDER];
+};
+
 // Registered while ≥1 recording with recordAjax !== false is active. Idempotent: getRegistered →
-// register only the missing ids, so a second concurrent recording doesn't double-register.
+// register when missing, or update the files when a details recording starts or ends.
 const registerBodyRecorderScripts = async () => {
   try {
+    const js = bodyRecorderScriptFiles();
     const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [BODY_RECORDER_SCRIPT_ID] });
-    if (existing.length) return; // already registered (another concurrent recording)
-    // ONE registration with both files in order: the UMD MUST evaluate before the recorder reads the
+    if (existing.length) {
+      if ((existing[0].js || []).join("\n") !== js.join("\n")) {
+        await chrome.scripting.updateContentScripts([{ id: BODY_RECORDER_SCRIPT_ID, js }]);
+      }
+      return;
+    }
+    // ONE registration with the files in order: the UMD MUST evaluate before the recorder reads the
     // global `Requestly`. Multiple files in a single RegisteredContentScript.js array run in array
     // order, in the same injection — so this guarantees Requestly is defined when the recorder runs.
     // (Two separate registrations did NOT guarantee cross-script order, which left `Requestly
@@ -726,7 +745,7 @@ const registerBodyRecorderScripts = async () => {
     await chrome.scripting.registerContentScripts([
       {
         id: BODY_RECORDER_SCRIPT_ID,
-        js: ["libs/requestly-web-sdk.js", "page-scripts/networkBodyRecorder.ps.js"],
+        js,
         world: "MAIN",
         runAt: "document_start",
         matches: ["http://*/*", "https://*/*"],
@@ -1210,6 +1229,8 @@ export const stopNetworkRecording = (
     webRequestListeners.remove();
     // v2: no recordings left — stop injecting the body-recorder content scripts into every browsed tab.
     unregisterBodyRecorderScripts();
+  } else if (recording.details) {
+    registerBodyRecorderScripts(); // drop the details flag if no details recording is left
   }
   stopKeepaliveIfIdle();
 
@@ -1367,6 +1388,8 @@ const cleanupRecording = (tabId: number) => {
   if (activeRecordings.size === 0) {
     webRequestListeners.remove();
     unregisterBodyRecorderScripts(); // no recordings left — stop injecting the body-recorder scripts
+  } else if (recording?.details) {
+    registerBodyRecorderScripts(); // drop the details flag if no details recording is left
   }
   stopKeepaliveIfIdle();
 };

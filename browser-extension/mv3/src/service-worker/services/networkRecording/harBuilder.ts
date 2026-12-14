@@ -39,7 +39,7 @@ export interface SdkNetworkPayload {
   postedAt?: number;
   // Response-details recordings only: the non-POST request body the web-sdk read (requestBodyDetails.ts).
   // Never read by buildSdkEntry.
-  requestBodyDetails?: { text?: string; size: number; truncated?: boolean };
+  requestBodyDetails?: { text?: string; size: number; truncated?: boolean; binary?: boolean; contentType?: string };
 }
 
 const MAX_SDK_CAPTURE_DELAY_MS = 60_000;

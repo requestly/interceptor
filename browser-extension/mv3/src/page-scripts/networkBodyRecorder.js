@@ -77,6 +77,9 @@ const applyCaps = (data, cfg) => {
   //                 being recorded). Drop captures and free the buffer. We do NOT call
   //                 clearInterceptors — that would nuke other SDK consumers (e.g. session recording).
   let state = "buffering";
+  // Set by networkBodyRecorderDetails.js, which the service worker registers ahead of this script
+  // only while a recording that asked for response details is running.
+  const detailsRecordingActive = window.__rqNetworkBodyDetailsRecording === true;
   let registered = false;
   let buffer = [];
   let bufferedBodyChars = 0;
@@ -161,8 +164,9 @@ const applyCaps = (data, cfg) => {
     if (typeof Requestly === "undefined" || !Requestly?.Network?.intercept) return; // UMD not present yet
     registered = true;
     // overrideResponse=false → observe only, never block/alter the real response. The SDK asks
-    // captureRequestBody per call before reading: after START only for a details recording, and
-    // before it for the buffer (bounded; emit drops them if START did not ask for details).
+    // captureRequestBody per request when it is sent, before reading: never for POST, after START
+    // only for a details recording, and before it for the buffer only while a details recording is
+    // running (bounded; emit drops them if START did not ask for details).
     Requestly.Network.intercept(
       /.*/,
       (rawData) => {
@@ -181,7 +185,10 @@ const applyCaps = (data, cfg) => {
         const startedAtMonotonic = fetchStart ?? latestStart;
         const { requestBody, ...report } = rawData;
         const data = { ...report, startedAt: Date.now() - (now - startedAtMonotonic), startedAtMonotonic };
-        if (requestBody && capturesRequestBody(state, cfg.responseDetails, bufferedBodyChars)) {
+        if (
+          requestBody &&
+          capturesRequestBody(rawData.method, state, cfg.responseDetails, bufferedBodyChars, detailsRecordingActive)
+        ) {
           data.requestBody = requestBody;
         }
         if (state === "buffering") {
@@ -199,7 +206,8 @@ const applyCaps = (data, cfg) => {
       },
       {
         overrideResponse: false,
-        captureRequestBody: () => capturesRequestBody(state, cfg.responseDetails, bufferedBodyChars),
+        captureRequestBody: ({ method }) =>
+          capturesRequestBody(method, state, cfg.responseDetails, bufferedBodyChars, detailsRecordingActive),
       }
     );
     timeFetchCalls();
