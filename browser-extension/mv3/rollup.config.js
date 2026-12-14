@@ -159,13 +159,4 @@ export default [
     },
     plugins: commonPlugins,
   },
-  {
-    ...commonConfig,
-    input: "src/page-scripts/requestBodyCapture.js",
-    output: {
-      file: `${OUTPUT_DIR}/page-scripts/requestBodyCapture.ps.js`,
-      format: "iife",
-    },
-    plugins: commonPlugins,
-  },
 ];

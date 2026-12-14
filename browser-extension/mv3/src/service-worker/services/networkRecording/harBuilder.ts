@@ -37,7 +37,7 @@ export interface SdkNetworkPayload {
   // monotonic clock (performance.timeOrigin + performance.now()), and as epoch ms.
   postedAtHr?: number;
   postedAt?: number;
-  // Response-details recordings only: the non-POST request body copied by requestBodyCapture.js.
+  // Response-details recordings only: the non-POST request body the web-sdk read (requestBodyDetails.ts).
   // Never read by buildSdkEntry.
   requestBodyDetails?: { text?: string; size: number; truncated?: boolean };
 }

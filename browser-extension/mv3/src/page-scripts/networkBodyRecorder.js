@@ -1,5 +1,6 @@
 import { CLIENT_MESSAGES, EXTENSION_MESSAGES } from "common/constants";
 import { fetchCallKey, fetchStartKey, FetchStarts } from "./fetchStarts";
+import { requestBodyDetails } from "./requestBodyDetails";
 
 /**
  * MAIN-world page script for Network Interceptor v2 — body + header capture for XHR/Fetch.
@@ -100,7 +101,8 @@ const applyCaps = (data, cfg) => {
   // startedMsAgo is the start's age on this page's monotonic clock, taken as it is posted, so a
   // grouped recording can file the request even if the wall clock steps in the meantime. postedAtHr
   // and postedAt let the service worker add the time the message spent in the relay.
-  const emit = ({ startedAtMonotonic, requestBodyCopy, ...data }) =>
+  const emit = ({ startedAtMonotonic, requestBody, ...data }) => {
+    const bodyDetails = requestBodyDetails(cfg.responseDetails, data.method, requestBody);
     postToExtension(
       CLIENT_MESSAGES.NETWORK_BODY_CAPTURED,
       applyCaps(
@@ -109,11 +111,12 @@ const applyCaps = (data, cfg) => {
           startedMsAgo: performance.now() - startedAtMonotonic,
           postedAtHr: performance.timeOrigin + performance.now(),
           postedAt: Date.now(),
-          ...(cfg.responseDetails >= 1 && requestBodyCopy ? { requestBodyDetails: requestBodyCopy } : {}),
+          ...(bodyDetails ? { requestBodyDetails: bodyDetails } : {}),
         },
         cfg
       )
     );
+  };
 
   const fetchStarts = new FetchStarts(() => performance.now());
 
@@ -156,7 +159,8 @@ const applyCaps = (data, cfg) => {
     // so it resolves the global binding regardless of how the file scope reflects onto window.
     if (typeof Requestly === "undefined" || !Requestly?.Network?.intercept) return; // UMD not present yet
     registered = true;
-    // overrideResponse=false → observe only, never block/alter the real response.
+    // overrideResponse=false → observe only, never block/alter the real response. captureRequestBody
+    // adds `requestBody` for non-GET/HEAD calls; emit sends it only when START asked for details.
     Requestly.Network.intercept(
       /.*/,
       (rawData) => {
@@ -174,9 +178,6 @@ const applyCaps = (data, cfg) => {
             : undefined;
         const startedAtMonotonic = fetchStart ?? latestStart;
         const data = { ...rawData, startedAt: Date.now() - (now - startedAtMonotonic), startedAtMonotonic };
-        // Taken on every report so copies never outlive their call; sent only when START asks for it.
-        const requestBodyCopy = window.__rqRequestBodyCopies?.take(fetchStartKey(rawData.method, rawData.url));
-        if (requestBodyCopy) data.requestBodyCopy = requestBodyCopy;
         if (state === "buffering") {
           // Hold until START resolves the caps, then flush in order. Hard-cap the buffer so a tab
           // that is slow to START — or never will (a non-recorded tab the broad registration landed
@@ -189,7 +190,7 @@ const applyCaps = (data, cfg) => {
         }
         emit(data); // live
       },
-      false
+      { overrideResponse: false, captureRequestBody: true }
     );
     timeFetchCalls();
     // Pull-based handshake: announce readiness so the SW sends START (with resolved caps) now that
@@ -236,7 +237,6 @@ const applyCaps = (data, cfg) => {
         state = "stopped";
         buffer = [];
         fetchStarts.clear();
-        window.__rqRequestBodyCopies?.close();
         return;
       }
       readyAttempts += 1;
@@ -267,7 +267,6 @@ const applyCaps = (data, cfg) => {
       if (state !== "buffering") return;
       registerInterceptorOnce(); // belt-and-suspenders: ensure armed even if the eager attempts raced the UMD
       stopReadyHandshake(); // got START — stop re-posting READY
-      if (!(cfg.responseDetails >= 1)) window.__rqRequestBodyCopies?.close();
       // Flush everything captured before START (the bootstrap requests), in arrival order, with the
       // now-resolved caps — then go live.
       const pending = buffer;
@@ -281,7 +280,6 @@ const applyCaps = (data, cfg) => {
       state = "stopped";
       buffer = [];
       fetchStarts.clear();
-      window.__rqRequestBodyCopies?.close();
     }
   });
 })();
