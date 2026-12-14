@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { requestBodyDetails } from "../../src/page-scripts/requestBodyDetails";
+import { capturesRequestBody, requestBodyDetails } from "../../src/page-scripts/requestBodyDetails";
 import { buildSdkEntry } from "../../src/service-worker/services/networkRecording/harBuilder";
 import { pageRequestBody } from "../../src/service-worker/services/networkRecording/responseDetails";
 import { utf8ByteLength } from "common/networkRecordingProtocol";
@@ -55,6 +55,13 @@ describe("request body details from the web-sdk", () => {
     assert.equal(state({ text: "", size: 0 }), "empty");
     assert.equal(state({ size: MB2 + 1, error: "too_large" }), "too-large");
     assert.equal(state({ error: "unreadable" }), "not-captured");
+  });
+
+  it("asks the SDK for bodies only after START with details", () => {
+    assert.equal(capturesRequestBody("live", DETAILS), true);
+    assert.equal(capturesRequestBody("buffering", DETAILS), false);
+    assert.equal(capturesRequestBody("stopped", DETAILS), false);
+    [undefined, 0].forEach((gate) => assert.equal(capturesRequestBody("live", gate), false, String(gate)));
   });
 
   it("counts UTF-8 bytes as TextEncoder does", () => {

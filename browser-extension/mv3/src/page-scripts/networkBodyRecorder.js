@@ -1,6 +1,6 @@
 import { CLIENT_MESSAGES, EXTENSION_MESSAGES } from "common/constants";
 import { fetchCallKey, fetchStartKey, FetchStarts } from "./fetchStarts";
-import { requestBodyDetails } from "./requestBodyDetails";
+import { capturesRequestBody, requestBodyDetails } from "./requestBodyDetails";
 
 /**
  * MAIN-world page script for Network Interceptor v2 — body + header capture for XHR/Fetch.
@@ -159,8 +159,8 @@ const applyCaps = (data, cfg) => {
     // so it resolves the global binding regardless of how the file scope reflects onto window.
     if (typeof Requestly === "undefined" || !Requestly?.Network?.intercept) return; // UMD not present yet
     registered = true;
-    // overrideResponse=false → observe only, never block/alter the real response. captureRequestBody
-    // adds `requestBody` for non-GET/HEAD calls; emit sends it only when START asked for details.
+    // overrideResponse=false → observe only, never block/alter the real response. The SDK asks
+    // captureRequestBody per call, so bodies are read only once START has asked for details.
     Requestly.Network.intercept(
       /.*/,
       (rawData) => {
@@ -177,7 +177,9 @@ const applyCaps = (data, cfg) => {
             ? fetchStarts.take(fetchStartKey(rawData.method, rawData.url), latestStart)
             : undefined;
         const startedAtMonotonic = fetchStart ?? latestStart;
-        const data = { ...rawData, startedAt: Date.now() - (now - startedAtMonotonic), startedAtMonotonic };
+        const { requestBody, ...report } = rawData;
+        const data = { ...report, startedAt: Date.now() - (now - startedAtMonotonic), startedAtMonotonic };
+        if (requestBody && capturesRequestBody(state, cfg.responseDetails)) data.requestBody = requestBody;
         if (state === "buffering") {
           // Hold until START resolves the caps, then flush in order. Hard-cap the buffer so a tab
           // that is slow to START — or never will (a non-recorded tab the broad registration landed
@@ -190,7 +192,7 @@ const applyCaps = (data, cfg) => {
         }
         emit(data); // live
       },
-      { overrideResponse: false, captureRequestBody: true }
+      { overrideResponse: false, captureRequestBody: () => capturesRequestBody(state, cfg.responseDetails) }
     );
     timeFetchCalls();
     // Pull-based handshake: announce readiness so the SW sends START (with resolved caps) now that

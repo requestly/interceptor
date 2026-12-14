@@ -16,6 +16,10 @@ export interface RequestBodyDetails {
   truncated?: boolean;
 }
 
+/** Whether the SDK should read request bodies: only while live for a recording that asked for details. */
+export const capturesRequestBody = (state: string, responseDetails: number | undefined): boolean =>
+  state === "live" && responseDetails >= 1;
+
 const METHODS_WITHOUT_DETAILS_BODY = ["GET", "HEAD", "POST"];
 
 export const requestBodyDetails = (
