@@ -8,6 +8,7 @@ import {
   buildErrorEntry,
   buildSdkEntry,
   CorrelationData,
+  isCorsPreflight,
   NetworkHarEntry,
   resolveSdkStartAge,
   resolveSdkStartedAt,
@@ -28,11 +29,7 @@ import {
   senderOrigin,
 } from "./groupsPort";
 import { bodyRecorderScriptFiles, pairKey, ResponseDetailsRecorder } from "./responseDetails";
-import {
-  addResponseDetailsListeners,
-  extraHeadersAvailable,
-  removeResponseDetailsListeners,
-} from "./responseDetailsListeners";
+import { addRequestBodyListener, extraHeadersAvailable, RecorderListeners } from "./webRequestListeners";
 import type {
   GroupsManifest,
   NetworkRecordingPortMessage,
@@ -137,6 +134,8 @@ interface NetworkRecordingState {
   details?: ResponseDetailsRecorder;
   // Details recordings only: the origin that started it, the only one allowed to subscribe.
   detailsOrigin?: string;
+  // Details recordings only: removes the tab-scoped request body listener.
+  removeRequestBodyListener?: () => void;
 }
 
 // Opened only when the originating LTS tab AND its window are both gone at stop time, so the user
@@ -322,12 +321,14 @@ const onBeforeRequest = (details: chrome.webRequest.WebRequestBodyDetails) => {
 
 // Chrome reports nothing after a redirect to a data: URL, so that request never completes or errors.
 const onBeforeRedirect = (details: chrome.webRequest.WebRedirectionResponseDetails) => {
+  activeRecordings.get(details.tabId)?.details?.onBeforeRedirect(details);
   if (details.redirectUrl.startsWith("data:")) firstSeenStarts.delete(details.requestId);
 };
 
 const onBeforeSendHeaders = (details: chrome.webRequest.WebRequestHeadersDetails) => {
   const recording = activeRecordings.get(details.tabId);
   if (!recording) return;
+  recording.details?.onBeforeSendHeaders(details.requestId, details.requestHeaders);
   if (isAjaxRequest(details.type)) return; // xhr/fetch never recorded via webRequest (SDK source, or recordAjax off)
   if (isExcludedByScope(recording, details.frameId)) return; // top-level scope: skip sub-frame requests
   correlationMap.set(details.requestId, {
@@ -344,6 +345,7 @@ const isOverMaxDuration = (recording: NetworkRecordingState): boolean =>
 const onRequestCompleted = (details: chrome.webRequest.WebResponseCacheDetails) => {
   const recording = activeRecordings.get(details.tabId);
   if (!recording) return;
+  recording.details?.onCompleted(details);
 
   // Prompt auto-stop on a busy page; the per-recording setTimeout is the backstop for a quiet page.
   if (isOverMaxDuration(recording)) {
@@ -360,6 +362,7 @@ const onRequestCompleted = (details: chrome.webRequest.WebResponseCacheDetails) 
   const correlation = correlationMap.get(details.requestId);
   correlationMap.delete(details.requestId);
   const startedAt = takeStartedAt(recording, details.requestId, correlation?.startTime ?? details.timeStamp);
+  if (isCorsPreflight(details.method, correlation?.requestHeaders)) return;
 
   const entry = buildCompletedEntry(details, correlation, nextRequestId());
   recordEntry(details.tabId, recording, entry, startedAt, (recorder, groupId) =>
@@ -372,6 +375,7 @@ const IGNORED_ERRORS = new Set(["net::ERR_CACHE_MISS", "net::ERR_ABORTED", "net:
 const onRequestError = (details: chrome.webRequest.WebResponseErrorDetails) => {
   const recording = activeRecordings.get(details.tabId);
   if (!recording) return;
+  recording.details?.onErrorOccurred(details);
 
   if (isAjaxRequest(details.type)) return; // xhr/fetch never recorded via webRequest (SDK source, or recordAjax off)
   if (isExcludedByScope(recording, details.frameId)) {
@@ -382,6 +386,7 @@ const onRequestError = (details: chrome.webRequest.WebResponseErrorDetails) => {
   const correlation = correlationMap.get(details.requestId);
   correlationMap.delete(details.requestId);
   const startedAt = takeStartedAt(recording, details.requestId, correlation?.startTime ?? details.timeStamp);
+  if (isCorsPreflight(details.method, correlation?.requestHeaders)) return;
 
   if (IGNORED_ERRORS.has(details.error)) return;
 
@@ -531,33 +536,15 @@ const streamCompleteToPorts = (tabId: number, manifest?: GroupsManifest) => {
   postToPorts(tabId, buildCompleteMessages(manifest));
 };
 
-const addWebRequestListeners = () => {
-  if (!chrome.webRequest.onBeforeRequest.hasListener(onBeforeRequest)) {
-    chrome.webRequest.onBeforeRequest.addListener(onBeforeRequest, { urls: ["<all_urls>"] });
-  }
-  if (!chrome.webRequest.onBeforeRedirect.hasListener(onBeforeRedirect)) {
-    chrome.webRequest.onBeforeRedirect.addListener(onBeforeRedirect, { urls: ["<all_urls>"] });
-  }
-  if (!chrome.webRequest.onBeforeSendHeaders.hasListener(onBeforeSendHeaders)) {
-    chrome.webRequest.onBeforeSendHeaders.addListener(onBeforeSendHeaders, { urls: ["<all_urls>"] }, [
-      "requestHeaders",
-    ]);
-  }
-  if (!chrome.webRequest.onCompleted.hasListener(onRequestCompleted)) {
-    chrome.webRequest.onCompleted.addListener(onRequestCompleted, { urls: ["<all_urls>"] }, ["responseHeaders"]);
-  }
-  if (!chrome.webRequest.onErrorOccurred.hasListener(onRequestError)) {
-    chrome.webRequest.onErrorOccurred.addListener(onRequestError, { urls: ["<all_urls>"] });
-  }
-};
-
-const removeWebRequestListeners = () => {
-  chrome.webRequest.onBeforeRequest.removeListener(onBeforeRequest);
-  chrome.webRequest.onBeforeRedirect.removeListener(onBeforeRedirect);
-  chrome.webRequest.onBeforeSendHeaders.removeListener(onBeforeSendHeaders);
-  chrome.webRequest.onCompleted.removeListener(onRequestCompleted);
-  chrome.webRequest.onErrorOccurred.removeListener(onRequestError);
-};
+// One listener set for every recording. A response-details recording adds `extraHeaders` to it;
+// harBuilder drops the headers it exposes from base entries.
+const webRequestListeners = new RecorderListeners(() => chrome.webRequest, {
+  onBeforeRequest,
+  onBeforeRedirect,
+  onBeforeSendHeaders,
+  onCompleted: onRequestCompleted,
+  onErrorOccurred: onRequestError,
+});
 
 const isValidUrl = (url: string): boolean => {
   try {
@@ -1085,8 +1072,13 @@ export const startNetworkRecording = async (
         state.maxDurationTimer = setTimeout(() => stopNetworkRecording(tabId, "max-duration"), config.maxDuration);
       }
 
-      addWebRequestListeners();
-      if (state.details) addResponseDetailsListeners((id) => activeRecordings.get(id)?.details);
+      webRequestListeners.ensure(!!state.details);
+      if (state.details) {
+        const details = state.details;
+        state.removeRequestBodyListener = addRequestBodyListener(chrome.webRequest, tabId, (event) => {
+          if (activeRecordings.get(tabId) === state) details.onBeforeRequest(event);
+        });
+      }
       startKeepalive();
       // Open the panel synchronously in this callback — the LTS sendMessage gesture survives the
       // single tabs.create hop (no await before here), so sidePanel.open() succeeds. The tab is on
@@ -1224,9 +1216,10 @@ export const stopNetworkRecording = (
   recordingEntries.delete(targetTabId);
   clearFirstSeenStarts(targetTabId);
   tabService.removeData(targetTabId, TAB_SERVICE_DATA.NETWORK_RECORDING);
+  recording.removeRequestBodyListener?.();
 
   if (activeRecordings.size === 0) {
-    removeWebRequestListeners();
+    webRequestListeners.remove();
     // v2: no recordings left — stop injecting the body-recorder content scripts into every browsed tab.
     unregisterBodyRecorderScripts();
   }
@@ -1367,12 +1360,8 @@ export const handleNetworkRecordingOnClientPageLoad = (tab: chrome.tabs.Tab) => 
   openPanel(tab.id);
 };
 
-const anyResponseDetailsRecording = (): boolean =>
-  Array.from(activeRecordings.values()).some((recording) => !!recording.details);
-
 /** After a response-details recording is removed from activeRecordings. */
 const onResponseDetailsRecordingEnded = () => {
-  if (!anyResponseDetailsRecording()) removeResponseDetailsListeners();
   if (activeRecordings.size > 0) updateBodyRecorderFiles().catch(() => {});
 };
 
@@ -1392,8 +1381,9 @@ const cleanupRecording = (tabId: number) => {
   activeRecordings.delete(tabId);
   recordingEntries.delete(tabId);
   clearFirstSeenStarts(tabId);
+  recording?.removeRequestBodyListener?.();
   if (activeRecordings.size === 0) {
-    removeWebRequestListeners();
+    webRequestListeners.remove();
     unregisterBodyRecorderScripts(); // no recordings left — stop injecting the body-recorder scripts
   }
   if (recording?.details) onResponseDetailsRecordingEnded();

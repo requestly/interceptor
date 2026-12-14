@@ -11,8 +11,8 @@ import {
 import { attachDetails, NetworkHarEntry } from "./harBuilder";
 
 // Response details for recordings that opted in with `config.responseDetails`. Free of chrome.*:
-// the webRequest adapters in responseDetailsListeners.ts feed the side-record events, and index.ts
-// feeds every built entry through hold*() and delivers what comes out, in receipt order.
+// the recorder's webRequest handlers in index.ts feed the side-record events and every built entry
+// through hold*(), and deliver what comes out, in receipt order.
 
 export const PAIRING_HOLD_MS = 1500;
 export const PAIRING_WINDOW_MS = 2000;
@@ -312,7 +312,8 @@ export interface SideErrorEvent extends SideRequestEvent {
 interface SideRequest {
   method: string;
   url: string;
-  headers?: HarHeader[];
+  /** The array the recorder's correlation entry holds, shared rather than copied. */
+  headers?: ObservedHeader[];
   timeStamp: number;
 }
 
@@ -353,7 +354,7 @@ const isInternalRedirect = (event: SideRedirectEvent): boolean =>
 const hopsToWire = (hops: SideHop[], firstBody: BodyInfo, pageHeaders?: HarHeader[]): RedirectHop[] => {
   const wire: RedirectHop[] = [];
   hops.forEach((hop, index) => {
-    const observed = hop.request.headers || [];
+    const observed = toHeaders(hop.request.headers);
     const headers = index === 0 && pageHeaders ? mergeHeaders(pageHeaders, observed) : copyHeaders(observed);
     const body =
       index === 0
@@ -390,7 +391,7 @@ const finalBody = (redirects: RedirectHop[], method: string, firstBody: BodyInfo
 const webRequestFirstBody = (record: SideRecord | undefined): BodyInfo => {
   const copy = record?.requestBody;
   if (!copy) return { state: "not-captured", mimeType: "", size: -1 };
-  const headers = (record!.hops.length ? record!.hops[0].request.headers : record!.current.headers) || [];
+  const headers = toHeaders(record!.hops.length ? record!.hops[0].request.headers : record!.current.headers);
   const headerMime = contentType(headers);
   // Chrome also reports multipart bodies as formData, with file fields reduced to their names, so
   // without an urlencoded Content-Type the rebuilt text cannot be trusted.
@@ -408,7 +409,7 @@ export const buildWebRequestDetails = (entry: NetworkHarEntry, record?: SideReco
   const firstBody: BodyInfo = isBodylessMethod(firstMethod) ? emptyBody() : webRequestFirstBody(usable);
   const redirects = usable ? hopsToWire(usable.hops, firstBody) : [];
   const requestHeaders = usable?.current.headers
-    ? copyHeaders(usable.current.headers)
+    ? toHeaders(usable.current.headers)
     : copyHeaders(entry.request.headers);
   const failed = !!entry._error || entry.response.status === 0;
   const responseHeaders = failed
@@ -484,7 +485,7 @@ export const buildPageDetails = (
 
   const redirects = hopsToWire(record.hops, firstBody, pageHeaders);
   const { method, url } = record.current;
-  const observed = record.current.headers || [];
+  const observed = toHeaders(record.current.headers);
   const requestHeaders = redirects.length ? copyHeaders(observed) : mergeHeaders(pageHeaders, observed);
   const responseHeaders = record.error ? [] : copyHeaders(record.responseHeaders);
   return {
@@ -673,7 +674,7 @@ export class ResponseDetailsRecorder {
 
   onBeforeSendHeaders(requestId: string, headers: ObservedHeader[] | undefined): void {
     const record = this.records.get(requestId);
-    if (record) record.current.headers = toHeaders(headers);
+    if (record) record.current.headers = headers;
   }
 
   onBeforeRedirect(event: SideRedirectEvent): void {

@@ -127,8 +127,19 @@ export const mapResourceType = (type: chrome.webRequest.ResourceType): NonNullab
   }
 };
 
-const toHarHeaders = (headers: chrome.webRequest.HttpHeader[] | undefined): Header[] =>
-  (headers || []).map((h) => ({ name: h.name, value: h.value ?? "" }));
+// Headers Chrome reports only to listeners registered with `extraHeaders` (Chromium
+// kExtraRequestHeaderNames / kExtraResponseHeaderNames). The listeners carry `extraHeaders` while a
+// response-details recording runs, so base entries drop these to read as they do without it.
+const HIDDEN_REQUEST_HEADERS = new Set(["accept-encoding", "accept-language", "cookie", "origin", "referer"]);
+const HIDDEN_RESPONSE_HEADERS = new Set(["set-cookie"]);
+
+const toHarHeaders = (headers: chrome.webRequest.HttpHeader[] | undefined, hidden: Set<string>): Header[] =>
+  (headers || []).filter((h) => !hidden.has(h.name.toLowerCase())).map((h) => ({ name: h.name, value: h.value ?? "" }));
+
+/** A CORS preflight, which webRequest reports only while a listener has `extraHeaders`. */
+export const isCorsPreflight = (method: string, requestHeaders: chrome.webRequest.HttpHeader[] | undefined): boolean =>
+  method.toUpperCase() === "OPTIONS" &&
+  (requestHeaders || []).some((h) => h.name.toLowerCase() === "access-control-request-method");
 
 const parseHeaderValue = (headers: chrome.webRequest.HttpHeader[] | undefined, name: string): string | undefined => {
   if (!headers) return undefined;
@@ -191,7 +202,7 @@ export const buildCompletedEntry = (
       url: details.url,
       httpVersion: "",
       cookies: [],
-      headers: toHarHeaders(correlation?.requestHeaders),
+      headers: toHarHeaders(correlation?.requestHeaders, HIDDEN_REQUEST_HEADERS),
       queryString: parseQueryString(details.url),
       headersSize: -1,
       bodySize: -1,
@@ -201,7 +212,7 @@ export const buildCompletedEntry = (
       statusText,
       httpVersion,
       cookies: [],
-      headers: toHarHeaders(details.responseHeaders),
+      headers: toHarHeaders(details.responseHeaders, HIDDEN_RESPONSE_HEADERS),
       content: {
         size: parseContentLength(details.responseHeaders),
         mimeType: parseHeaderValue(details.responseHeaders, "content-type") || "",
@@ -241,7 +252,7 @@ export const buildErrorEntry = (
       url: details.url,
       httpVersion: "",
       cookies: [],
-      headers: toHarHeaders(correlation?.requestHeaders),
+      headers: toHarHeaders(correlation?.requestHeaders, HIDDEN_REQUEST_HEADERS),
       queryString: parseQueryString(details.url),
       headersSize: -1,
       bodySize: -1,

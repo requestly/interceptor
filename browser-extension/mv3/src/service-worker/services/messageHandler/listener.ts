@@ -52,7 +52,7 @@ import {
   undoNetworkRecordingOperation,
 } from "../networkRecording";
 import { buildMetadataReply, senderOrigin } from "../networkRecording/groupsPort";
-import { extraHeadersAvailable } from "../networkRecording/responseDetailsListeners";
+import { extraHeadersAvailable } from "../networkRecording/webRequestListeners";
 
 const toIdList = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
