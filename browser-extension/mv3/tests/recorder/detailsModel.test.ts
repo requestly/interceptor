@@ -151,7 +151,11 @@ describe("chain item details", () => {
         ],
       }),
     });
-    assert.deepEqual(chainItemDetails(cut, 0).response.redirectsTo, { index: 1, method: "GET", url: "https://app.test/b" });
+    assert.deepEqual(chainItemDetails(cut, 0).response.redirectsTo, {
+      index: 1,
+      method: "GET",
+      url: "https://app.test/b",
+    });
     assert.deepEqual(chainItemDetails(cut, 1).response.redirectsTo, { url: "https://app.test/c?x=1" });
     assert.equal(chainItemDetails(cut, 2).truncated, true);
     assert.equal(chainItemDetails(redirected, 0).truncated, false);
@@ -225,6 +229,38 @@ describe("body formatting", () => {
     const formatted = formatBody(big, "text/plain");
     assert.equal(formatted.display.length, DISPLAY_LIMIT);
     assert.equal(formatted.notice, "Showing the first 2 MB of 2.0 MB. Copy copies the full body.");
+  });
+
+  it("indents JSON as JSON.stringify does", () => {
+    [
+      '{"a":1,"b":[1,2,{"c":null}],"d":{},"e":[],"f":"x\\"y","g":true}',
+      ' [ { "a" : [ ] , "b" : { } }, -1.5 , "" ] ',
+      '{"nested":{"deeper":{"deepest":["a","b"]}}}',
+      '"just a string"',
+      "42",
+    ].forEach((raw) =>
+      assert.equal(formatBody(raw, "application/json").display, JSON.stringify(JSON.parse(raw), null, 2), raw)
+    );
+  });
+
+  it("shows numbers and escapes as recorded", () => {
+    assert.equal(
+      formatBody('{"id":9007199254740993,"n":1.0,"s":"\\u00e9"}', "application/json").display,
+      '{\n  "id": 9007199254740993,\n  "n": 1.0,\n  "s": "\\u00e9"\n}'
+    );
+  });
+
+  it("applies the limits to the indented text, not the raw body", () => {
+    const zeros = (n: number) => JSON.stringify(new Array(n).fill(0));
+    const highlighted = formatBody(zeros(60_000), "application/json");
+    assert.ok(highlighted.display.length > HIGHLIGHT_LIMIT);
+    assert.equal(highlighted.language, "text");
+
+    const raw = zeros(500_000);
+    const shown = formatBody(raw, "application/json");
+    assert.equal(shown.display, raw);
+    assert.equal(shown.language, "text");
+    assert.equal(shown.notice, undefined);
   });
 });
 

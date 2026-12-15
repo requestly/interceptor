@@ -40,8 +40,8 @@ export const listenerOptions = (extraHeaders: boolean): Record<EventName, ExtraI
 };
 
 /**
- * `extraHeaders` is added when a response-details recording starts, by re-registering, and kept
- * until the listeners are removed with the last recording.
+ * `ensure` re-registers when the flag changes: `extraHeaders` is added when a response-details
+ * recording starts and dropped when the last one ends.
  */
 export class RecorderListeners {
   private registered: { extraHeaders: boolean } | undefined;
@@ -53,7 +53,7 @@ export class RecorderListeners {
   }
 
   ensure(extraHeaders: boolean): void {
-    if (this.registered && (this.registered.extraHeaders || !extraHeaders)) return;
+    if (this.registered?.extraHeaders === extraHeaders) return;
     if (this.registered) this.remove();
     const webRequest = this.webRequest();
     const options = listenerOptions(extraHeaders);

@@ -17,6 +17,7 @@ import {
   ENTRY_POST_CAP,
   exceedsPostCap,
   HEADER_VALUE_CAP,
+  IN_FLIGHT_TTL_MS,
   isTextLikeMime,
   mergeHeaders,
   normalizeUrl,
@@ -28,6 +29,7 @@ import {
   ResponseDetailsRecorder,
   responseBodyInfo,
   responseCookies,
+  SIDE_RECORD_TTL_MS,
 } from "../../src/service-worker/services/networkRecording/responseDetails";
 import {
   acceptsResponseDetailsOptIn,
@@ -260,11 +262,19 @@ describe("body state", () => {
     );
     assert.equal(responseBodyInfo(sdk({ response: "", errors: [102] }), "page", "GET").state, "too-large");
     assert.equal(responseBodyInfo(sdk({ response: "" }), "page", "GET").state, "empty");
-    [204, 304, 302, 101].forEach((status) =>
+    [204, 304, 101].forEach((status) =>
       assert.equal(responseBodyInfo(sdk({ status }), "page", "GET").state, "empty", String(status))
     );
     assert.equal(responseBodyInfo(sdk({}), "page", "HEAD").state, "empty");
     assert.equal(responseBodyInfo(sdk({ status: 0 }), "page", "GET").state, "not-captured");
+  });
+
+  it("a 3xx other than 304 keeps the body it carries", () => {
+    const html = { contentType: "text/html", response: "<a href=/en>English</a>" };
+    assert.equal(responseBodyInfo(sdk({ status: 300, ...html }), "page", "GET").state, "captured");
+    assert.equal(responseBodyInfo(sdk({ status: 302, ...html }), "page", "GET").state, "captured");
+    assert.equal(responseBodyInfo(sdk({ status: 300, response: "" }), "page", "GET").state, "empty");
+    assert.equal(responseBodyInfo(sdk({ status: 304, ...html }), "page", "GET").state, "empty");
   });
 
   it("R9: webRequest bodies are not captured", () => {
@@ -582,11 +592,21 @@ describe("redirect hops", () => {
     assert.equal(details.truncated, true);
   });
 
-  it("an unpaired page capture uses redirectURL as the final URL (R5)", () => {
-    const payload = sdkPayload({ url: "https://app.test/a", responseURL: "https://app.test/b" });
-    const details = buildPageDetails(buildSdkEntry(payload, "e"), pageCapture(payload));
-    assert.equal(details.request.url, "https://app.test/b");
+  it("an unpaired redirected page capture describes the request the page sent; the target stays in redirectURL", () => {
+    const payload = sdkPayload({
+      url: "https://app.test/a",
+      responseURL: "https://app.test/b",
+      requestHeaders: { "content-type": "application/json", "x-csrf": "t" },
+    });
+    const entry = buildSdkEntry(payload, "e");
+    const details = buildPageDetails(entry, pageCapture(payload));
+    assert.equal(details.paired, false);
+    assert.equal(details.request.method, "POST");
+    assert.equal(details.request.url, "https://app.test/a");
+    assert.deepEqual(details.request.headers, entry.request.headers);
+    assert.deepEqual(details.request.body, { state: "captured", mimeType: "application/json", size: 12 });
     assert.deepEqual(details.redirects, []);
+    assert.equal(entry.response.redirectURL, "https://app.test/b");
   });
 
   it("R10: error entries have no response headers and a not-captured body", () => {
@@ -655,6 +675,53 @@ describe("caps", () => {
     assert.deepEqual(capped.request.body, { state: "too-large", mimeType: "", size: text.length * 3 });
   });
 
+  it("omits details still over 256 KB with no hop left to drop; the base entry is delivered as is", () => {
+    const { recorder, delivered } = makeRecorder();
+    const cookies = Array.from({ length: 20 }, (_, i) => ({
+      name: "Set-Cookie",
+      value: `c${i}=${"v".repeat(7 * 1024)}`,
+    }));
+    recorder.onBeforeRequest(sideRequest("1"));
+    recorder.onCompleted({ ...sideRequest("1"), statusCode: 200, responseHeaders: cookies });
+    const payload = sdkPayload();
+    const entry = buildSdkEntry(payload, "e1");
+    const unflagged = JSON.stringify(buildSdkEntry(payload, "e1"));
+    recorder.holdPage(entry, undefined, pageCapture(payload));
+    assert.deepEqual(delivered[0]._details, { v: 1, omitted: "budget" });
+    const { _details, ...rest } = delivered[0];
+    assert.equal(JSON.stringify(rest), unflagged);
+  });
+
+  it("counts truncated in the 256 KB size", () => {
+    const hop: RecordedDetailsV1["redirects"][number] = {
+      request: {
+        method: "GET",
+        url: "https://app.test/",
+        headers: [],
+        cookies: [],
+        body: { state: "empty", mimeType: "", size: 0 },
+      },
+      response: { status: 302, statusText: "", location: "https://app.test/", headers: [], cookies: [] },
+      startedDateTime: new Date(T0).toISOString(),
+    };
+    const build = (pad: number) => {
+      const details = base();
+      details.request.headers = [
+        { name: "X-Big", value: "x".repeat(HEADER_VALUE_CAP + 1) },
+        ...Array.from({ length: 30 }, (_, i) => ({ name: `F${i}`, value: "f".repeat(HEADER_VALUE_CAP) })),
+        { name: "Pad", value: "p".repeat(pad) },
+      ];
+      details.redirects = [hop];
+      return details;
+    };
+    const { truncated: _flag, ...unflagged } = capDetails(build(0));
+    assert.equal(unflagged.redirects.length, 1);
+    const capped = capDetails(build(DETAILS_CAP - 5 - JSON.stringify(unflagged).length));
+    assert.equal(capped.truncated, true);
+    assert.equal(capped.redirects.length, 0);
+    assert.ok(JSON.stringify(capped).length <= DETAILS_CAP);
+  });
+
   it("leaves a small object untouched, without truncated", () => {
     assert.equal(capDetails(base()).truncated, undefined);
   });
@@ -721,12 +788,14 @@ describe("START opt-in", () => {
         responseDetails: 1,
       }
     );
+    const legacy = JSON.stringify({ success: true, targetTabId: 1, openedMode: "tab" });
     assert.equal(
       JSON.stringify(
         buildStartReply({ targetTabId: 1, openedMode: "tab", groupsEnabled: false, responseDetailsVersion: 0 })
       ),
-      JSON.stringify(buildStartReply({ targetTabId: 1, openedMode: "tab", groupsEnabled: false }))
+      legacy
     );
+    assert.equal(JSON.stringify(buildStartReply({ targetTabId: 1, openedMode: "tab", groupsEnabled: false })), legacy);
   });
 });
 
@@ -876,6 +945,100 @@ describe("captured request bodies", () => {
     assert.equal(details.redirects[0].request.body.text, "a=1");
     assert.equal(details.request.url, "https://app.test/api/items/1/v2");
     assert.equal(details.request.body.text, "a=1");
+  });
+
+  const redirectedPut = (statuses: number[]) => {
+    const { recorder, delivered } = makeRecorder();
+    const urls = statuses.map((_, i) => `https://app.test/api/items/1/${i}`);
+    const finalUrl = "https://app.test/api/items/1/final";
+    recorder.onBeforeRequest(sideRequest("9", { method: "PUT", url: urls[0], timeStamp: clock - 100 }));
+    statuses.forEach((statusCode, i) => {
+      const next = urls[i + 1] ?? finalUrl;
+      recorder.onBeforeRedirect({
+        ...sideRequest("9", { method: "PUT", url: urls[i] }),
+        statusCode,
+        statusLine: `HTTP/1.1 ${statusCode} Redirect`,
+        responseHeaders: [{ name: "Location", value: next }],
+        redirectUrl: next,
+      });
+    });
+    completeSide(recorder, "9", { url: finalUrl });
+    const payload = putPayload({ text: "a=1", size: 3 }, { url: urls[0], responseURL: finalUrl });
+    recorder.holdPage(buildSdkEntry(payload, "r"), undefined, putCapture(payload));
+    return asV1(delivered[0]);
+  };
+
+  it("a PUT keeps its body across a 301 or 302, which keep the method", () => {
+    [301, 302].forEach((status) => {
+      const details = redirectedPut([status]);
+      assert.equal(details.request.method, "PUT", String(status));
+      assert.equal(details.request.body.text, "a=1", String(status));
+    });
+  });
+
+  it("the body carries across every method-keeping hop, not just the first", () => {
+    const details = redirectedPut([302, 301, 307]);
+    assert.deepEqual(
+      details.redirects.map((hop) => hop.request.body.text),
+      ["a=1", "a=1", "a=1"]
+    );
+    assert.equal(details.request.body.text, "a=1");
+  });
+
+  it("a 303 turns the PUT into a GET with no body", () => {
+    const details = redirectedPut([303]);
+    assert.equal(details.request.method, "GET");
+    assert.equal(details.request.body.state, "empty");
+  });
+});
+
+describe("side record retention", () => {
+  const inFlight = (recorder: ResponseDetailsRecorder) => {
+    recorder.onBeforeRequest(sideRequest("1", { timeStamp: clock }));
+    recorder.onBeforeRedirect({
+      ...sideRequest("1"),
+      statusCode: 307,
+      statusLine: "HTTP/1.1 307 Temporary Redirect",
+      responseHeaders: [{ name: "Location", value: "/api/signin/v2" }],
+      redirectUrl: "https://app.test/api/signin/v2",
+    });
+  };
+
+  it("keeps a slow request in flight past a minute, with its redirect chain", () => {
+    const { recorder, delivered } = makeRecorder();
+    inFlight(recorder);
+    advance(5 * 60_000);
+    recorder.sweep(clock);
+    completeSide(recorder, "1", { url: "https://app.test/api/signin/v2", timeStamp: clock });
+    const payload = sdkPayload({ responseURL: "https://app.test/api/signin/v2", responseTime: 5 * 60_000 });
+    recorder.holdPage(buildSdkEntry(payload, "e"), undefined, pageCapture(payload));
+    const details = asV1(delivered[0]);
+    assert.equal(details.paired, true);
+    assert.equal(details.redirects.length, 1);
+  });
+
+  it("drops an in-flight record that never finishes after ten minutes", () => {
+    const { recorder } = makeRecorder();
+    inFlight(recorder);
+    advance(IN_FLIGHT_TTL_MS);
+    recorder.sweep(clock);
+    assert.equal((recorder as any).records.size, 1);
+    advance(1);
+    recorder.sweep(clock);
+    assert.equal((recorder as any).records.size, 0);
+  });
+
+  it("drops a finished record a minute after it completed, not after it started", () => {
+    const { recorder } = makeRecorder();
+    inFlight(recorder);
+    advance(2 * 60_000);
+    completeSide(recorder, "1", { timeStamp: clock });
+    advance(SIDE_RECORD_TTL_MS);
+    recorder.sweep(clock);
+    assert.equal((recorder as any).records.size, 1);
+    advance(1);
+    recorder.sweep(clock);
+    assert.equal((recorder as any).records.size, 0);
   });
 });
 
@@ -1136,7 +1299,12 @@ const runRecording = (flagged: boolean, grouped: boolean) => {
       type = "script",
       requestBody,
       requestHeaders = [],
-    }: { method?: string; type?: string; requestBody?: unknown; requestHeaders?: { name: string; value: string }[] } = {}
+    }: {
+      method?: string;
+      type?: string;
+      requestBody?: unknown;
+      requestHeaders?: { name: string; value: string }[];
+    } = {}
   ) => {
     const event = { requestId, tabId: TAB, frameId: 0, method, url, type, timeStamp: clock - 30 };
     recorder?.onBeforeRequest({ ...event, requestBody } as any);

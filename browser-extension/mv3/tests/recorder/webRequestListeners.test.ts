@@ -128,13 +128,29 @@ describe("recorder webRequest listeners", () => {
     assert.deepEqual(specs(api).onCompleted, [["responseHeaders", "extraHeaders"]]);
   });
 
-  it("keeps extraHeaders while any recording remains, and drops it once the listeners are removed", () => {
+  it("re-registers without extraHeaders once the last details recording ends", () => {
     const { api, listeners } = setup();
     listeners.ensure(true);
-    listeners.ensure(false);
-    assert.equal(listeners.extraHeaders, true);
+    listeners.ensure(true);
     EVENTS.forEach((name) => assert.equal(api[name].addCalls, 1, name));
+    listeners.ensure(false);
+    assert.equal(listeners.extraHeaders, false);
+    assert.deepEqual(specs(api), {
+      onBeforeRequest: [undefined],
+      onBeforeRedirect: [undefined],
+      onBeforeSendHeaders: [["requestHeaders"]],
+      onCompleted: [["responseHeaders"]],
+      onErrorOccurred: [undefined],
+    });
+    EVENTS.forEach((name) => {
+      assert.equal(api[name].addCalls, 2, name);
+      assert.equal(api[name].removeCalls, 1, name);
+    });
+  });
 
+  it("drops every listener once removed with the last recording", () => {
+    const { api, listeners } = setup();
+    listeners.ensure(true);
     listeners.remove();
     EVENTS.forEach((name) => assert.equal(api[name].registrations.length, 0, name));
     listeners.ensure(false);
@@ -224,27 +240,47 @@ const completed = (responseHeaders: { name: string; value: string }[]) =>
   } as any);
 
 describe("base entries with extraHeaders registered", () => {
+  const withHidden = (hideExtraHeaders: boolean) =>
+    buildCompletedEntry(
+      completed([...BASE_RESPONSE_HEADERS, { name: "Set-Cookie", value: "sid=2; HttpOnly" }]),
+      { startTime: 900, requestHeaders: [...HIDDEN_REQUEST_HEADERS, ...BASE_REQUEST_HEADERS] },
+      "id",
+      hideExtraHeaders
+    );
+  const errorWith = (requestHeaders: { name: string; value: string }[], hideExtraHeaders: boolean) =>
+    buildErrorEntry(
+      { ...completed([]), error: "net::ERR_FAILED" },
+      { startTime: 900, requestHeaders },
+      "id",
+      "net::ERR_FAILED",
+      hideExtraHeaders
+    );
+
   it("are identical to entries built without it: hidden headers never reach the base HAR", () => {
     const plain = buildCompletedEntry(
       completed(BASE_RESPONSE_HEADERS),
       { startTime: 900, requestHeaders: BASE_REQUEST_HEADERS },
-      "id"
+      "id",
+      true
     );
-    const withExtra = buildCompletedEntry(
-      completed([...BASE_RESPONSE_HEADERS, { name: "Set-Cookie", value: "sid=2; HttpOnly" }]),
-      { startTime: 900, requestHeaders: [...HIDDEN_REQUEST_HEADERS, ...BASE_REQUEST_HEADERS] },
-      "id"
+    assert.deepEqual(withHidden(true), plain);
+    assert.deepEqual(
+      errorWith([...BASE_REQUEST_HEADERS, ...HIDDEN_REQUEST_HEADERS], true),
+      errorWith(BASE_REQUEST_HEADERS, true)
     );
-    assert.deepEqual(withExtra, plain);
+  });
 
-    const error = (requestHeaders: { name: string; value: string }[]) =>
-      buildErrorEntry(
-        { ...completed([]), error: "net::ERR_FAILED" },
-        { startTime: 900, requestHeaders },
-        "id",
-        "net::ERR_FAILED"
-      );
-    assert.deepEqual(error([...BASE_REQUEST_HEADERS, ...HIDDEN_REQUEST_HEADERS]), error(BASE_REQUEST_HEADERS));
+  it("keep every header where extraHeaders does not exist (Firefox), as before details", () => {
+    const entry = withHidden(false);
+    assert.deepEqual(
+      entry.request.headers.map((h) => h.name),
+      [...HIDDEN_REQUEST_HEADERS, ...BASE_REQUEST_HEADERS].map((h) => h.name)
+    );
+    assert.ok(entry.response.headers.some((h) => h.name === "Set-Cookie"));
+    assert.deepEqual(
+      errorWith(HIDDEN_REQUEST_HEADERS, false).request.headers.map((h) => h.name),
+      HIDDEN_REQUEST_HEADERS.map((h) => h.name)
+    );
   });
 
   it("the details of the same request keep the hidden headers, from the one shared array", () => {
@@ -254,7 +290,7 @@ describe("base entries with extraHeaders registered", () => {
     recorder.onBeforeRequest(event);
     recorder.onBeforeSendHeaders("1", observed);
     recorder.onCompleted(event);
-    const base = buildCompletedEntry(event, { startTime: 900, requestHeaders: observed }, "id");
+    const base = buildCompletedEntry(event, { startTime: 900, requestHeaders: observed }, "id", true);
     const record = (recorder as any).records.get("1");
     assert.equal(record.current.headers, observed);
 

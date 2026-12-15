@@ -17,6 +17,7 @@ import { attachDetails, NetworkHarEntry } from "./harBuilder";
 export const PAIRING_HOLD_MS = 1500;
 export const PAIRING_WINDOW_MS = 2000;
 export const SIDE_RECORD_TTL_MS = 60_000;
+export const IN_FLIGHT_TTL_MS = 10 * 60_000;
 export const HEADER_VALUE_CAP = 8 * 1024;
 export const DETAILS_CAP = 256 * 1024;
 export const MAX_HOPS = 20;
@@ -239,9 +240,7 @@ export const responseBodyInfo = (
   const mimeType = content.mimeType || "";
   if (entry._error || status === 0) return { state: "not-captured", mimeType, size: -1 };
   if ((entry._truncated || []).includes(RESPONSE_TOO_LARGE)) return { state: "too-large", mimeType, size: -1 };
-  if ((status >= 100 && status < 200) || status === 204 || status === 304 || (status >= 300 && status < 400)) {
-    return emptyBody(mimeType);
-  }
+  if ((status >= 100 && status < 200) || status === 204 || status === 304) return emptyBody(mimeType);
   if (finalMethod.toUpperCase() === "HEAD") return emptyBody(mimeType);
   if (source === "webRequest") return { state: "not-captured", mimeType, size: content.size ?? -1 };
   const text = content.text;
@@ -255,10 +254,15 @@ export const responseBodyInfo = (
 
 const copyBody = (body: BodyInfo): BodyInfo => ({ ...body });
 
-/** The body a redirect target carries: none after a method change to GET/HEAD, the same one after 307/308. */
+const METHOD_KEEPING_REDIRECTS = [301, 302, 307, 308];
+
+/**
+ * The body a redirect target carries: none after a change to GET/HEAD, otherwise the same one, as
+ * Fetch resends it after 307/308 and after a 301/302 that kept the method.
+ */
 const bodyAfterRedirect = (previousStatus: number, method: string, previousBody: BodyInfo): BodyInfo => {
   if (isBodylessMethod(method)) return emptyBody();
-  if (previousStatus === 307 || previousStatus === 308) return copyBody(previousBody);
+  if (METHOD_KEEPING_REDIRECTS.includes(previousStatus)) return copyBody(previousBody);
   return { state: "not-captured", mimeType: "", size: -1 };
 };
 
@@ -349,6 +353,7 @@ export interface SideRecord {
   requestBody?: WebRequestBodyCopy;
   responseHeaders?: HarHeader[];
   done: boolean;
+  completedAt?: number;
   error?: string;
   claimed: boolean;
 }
@@ -469,8 +474,7 @@ export const buildPageDetails = (
   const pageHeaders = entry.request.headers;
 
   if (!record || !record.done) {
-    const method = entry.request.method;
-    const url = entry.response.redirectURL || entry.request.url;
+    const { method, url } = entry.request;
     return {
       v: RESPONSE_DETAILS_VERSION,
       source: "page",
@@ -597,15 +601,18 @@ export const capDetails = (details: RecordedDetailsV1): RecordedDetailsV1 => {
     redirects,
   };
   if (requestBody.cut) truncated = true;
+  if (truncated) capped.truncated = true;
+  else delete capped.truncated;
 
   while (capped.redirects.length > 0 && sizeWithoutBodyText(capped) > DETAILS_CAP) {
     capped.redirects = capped.redirects.slice(0, -1);
-    truncated = true;
+    capped.truncated = true;
   }
-  if (truncated) capped.truncated = true;
-  else delete capped.truncated;
   return capped;
 };
+
+/** Over the 256 KB cap even with every hop dropped, so `_details` is omitted. */
+export const exceedsDetailsCap = (details: RecordedDetailsV1): boolean => sizeWithoutBodyText(details) > DETAILS_CAP;
 
 // Only entries carrying large bodies are serialized to measure them; below this, even worst-case
 // escaping keeps the base entry far under the post cap.
@@ -712,16 +719,20 @@ export class ResponseDetailsRecorder {
   }
 
   onCompleted(event: SideResponseEvent): void {
-    this.complete(event.requestId, toHeaders(event.responseHeaders));
+    this.complete(event.requestId, event.timeStamp, toHeaders(event.responseHeaders));
   }
 
   onErrorOccurred(event: SideErrorEvent): void {
-    this.complete(event.requestId, undefined, event.error);
+    this.complete(event.requestId, event.timeStamp, undefined, event.error);
   }
 
+  /** A finished record waits a minute for its entry; one still in flight is dropped only after ten. */
   sweep(now: number): void {
     this.records.forEach((record, requestId) => {
-      if (now - record.startedAt > SIDE_RECORD_TTL_MS) this.records.delete(requestId);
+      const expired = record.done
+        ? now - (record.completedAt ?? record.startedAt) > SIDE_RECORD_TTL_MS
+        : now - record.startedAt > IN_FLIGHT_TTL_MS;
+      if (expired) this.records.delete(requestId);
     });
   }
 
@@ -770,10 +781,16 @@ export class ResponseDetailsRecorder {
     this.pump();
   }
 
-  private complete(requestId: string, responseHeaders: HarHeader[] | undefined, error?: string): void {
+  private complete(
+    requestId: string,
+    completedAt: number,
+    responseHeaders: HarHeader[] | undefined,
+    error?: string
+  ): void {
     const record = this.records.get(requestId);
     if (!record) return;
     record.done = true;
+    record.completedAt = completedAt;
     record.responseHeaders = responseHeaders;
     if (error) record.error = error;
     let changed = false;
@@ -830,6 +847,7 @@ export class ResponseDetailsRecorder {
   }
 
   private account(entry: NetworkHarEntry, details: RecordedDetailsV1): RecordedDetails {
+    if (exceedsDetailsCap(details)) return { ...OMITTED };
     const size = utf8ByteLength(JSON.stringify(details));
     if (this.budgetUsed + size > RECORDING_BUDGET || exceedsPostCap(entry, size)) return { ...OMITTED };
     this.budgetUsed += size;

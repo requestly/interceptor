@@ -292,7 +292,72 @@ const looksLikeJson = (mime: string, raw: string): boolean => {
   return first === "{" || first === "[";
 };
 
-/** Contract 5.2 / 5.3 thresholds: highlighted up to 256 KB, plain text above, cut at 2 MB. */
+const isValidJson = (raw: string): boolean => {
+  try {
+    JSON.parse(raw);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const JSON_WHITESPACE = " \t\n\r";
+
+/**
+ * Re-indents valid JSON as JSON.stringify(value, null, 2) lays it out, copying every token as
+ * written, so numbers past 2^53 and string escapes read as recorded. Undefined past `limit`.
+ */
+const prettyJson = (raw: string, limit: number): string | undefined => {
+  const out: string[] = [];
+  let length = 0;
+  let depth = 0;
+  const push = (text: string): boolean => {
+    out.push(text);
+    length += text.length;
+    return length <= limit;
+  };
+  const newline = () => push(`\n${"  ".repeat(depth)}`);
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    let ok = true;
+    if (JSON_WHITESPACE.includes(ch)) continue;
+    if (ch === '"') {
+      let end = i + 1;
+      while (raw[end] !== '"') end += raw[end] === "\\" ? 2 : 1;
+      ok = push(raw.slice(i, end + 1));
+      i = end;
+    } else if (ch === "{" || ch === "[") {
+      let next = i + 1;
+      while (JSON_WHITESPACE.includes(raw[next])) next += 1;
+      if (raw[next] === "}" || raw[next] === "]") {
+        ok = push(ch + raw[next]);
+        i = next;
+      } else {
+        depth += 1;
+        ok = push(ch) && newline();
+      }
+    } else if (ch === "}" || ch === "]") {
+      depth -= 1;
+      ok = newline() && push(ch);
+    } else if (ch === ",") {
+      ok = push(",") && newline();
+    } else if (ch === ":") {
+      ok = push(": ");
+    } else {
+      let end = i + 1;
+      while (end < raw.length && !`${JSON_WHITESPACE},:]}`.includes(raw[end])) end += 1;
+      ok = push(raw.slice(i, end));
+      i = end - 1;
+    }
+    if (!ok) return undefined;
+  }
+  return out.join("");
+};
+
+/**
+ * Contract 5.2 / 5.3 thresholds: highlighted up to 256 KB, plain text above, cut at 2 MB. Both apply
+ * to what is shown, so JSON whose indented form would pass 2 MB is shown as recorded.
+ */
 export const formatBody = (raw: string, mimeType: string): FormattedBody => {
   if (raw.length > DISPLAY_LIMIT) {
     return {
@@ -301,17 +366,9 @@ export const formatBody = (raw: string, mimeType: string): FormattedBody => {
       notice: `Showing the first 2 MB of ${formatBytes(raw.length)}. Copy copies the full body.`,
     };
   }
-  let display = raw;
-  let isJson = false;
-  if (looksLikeJson(mimeType, raw)) {
-    try {
-      display = JSON.stringify(JSON.parse(raw), null, 2);
-      isJson = true;
-    } catch {
-      display = raw;
-    }
-  }
-  if (raw.length > HIGHLIGHT_LIMIT) return { display, language: "text" };
+  const isJson = looksLikeJson(mimeType, raw) && isValidJson(raw);
+  const display = (isJson && prettyJson(raw, DISPLAY_LIMIT)) || raw;
+  if (display.length > HIGHLIGHT_LIMIT) return { display, language: "text" };
   if (isJson) return { display, language: "json" };
   const mime = baseMime(mimeType);
   if (mime.includes("html") || mime.includes("xml")) return { display, language: "html" };

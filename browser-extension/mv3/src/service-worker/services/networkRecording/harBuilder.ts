@@ -129,9 +129,11 @@ export const mapResourceType = (type: chrome.webRequest.ResourceType): NonNullab
 
 // Headers Chrome reports only to listeners registered with `extraHeaders` (Chromium
 // kExtraRequestHeaderNames / kExtraResponseHeaderNames). The listeners carry `extraHeaders` while a
-// response-details recording runs, so base entries drop these to read as they do without it.
+// response-details recording runs, so where `extraHeaders` exists base entries drop these to read as
+// they do without it. Firefox reports them to every listener, so its entries keep them.
 const HIDDEN_REQUEST_HEADERS = new Set(["accept-encoding", "accept-language", "cookie", "origin", "referer"]);
 const HIDDEN_RESPONSE_HEADERS = new Set(["set-cookie"]);
+const NONE_HIDDEN = new Set<string>();
 
 const toHarHeaders = (headers: chrome.webRequest.HttpHeader[] | undefined, hidden: Set<string>): Header[] =>
   (headers || []).filter((h) => !hidden.has(h.name.toLowerCase())).map((h) => ({ name: h.name, value: h.value ?? "" }));
@@ -188,7 +190,8 @@ export interface CorrelationData {
 export const buildCompletedEntry = (
   details: chrome.webRequest.WebResponseCacheDetails,
   correlation: CorrelationData | undefined,
-  requestId: string
+  requestId: string,
+  hideExtraHeaders = false
 ): NetworkHarEntry => {
   const startTime = correlation?.startTime ?? details.timeStamp;
   const wait = Math.max(0, Math.round(details.timeStamp - startTime));
@@ -202,7 +205,7 @@ export const buildCompletedEntry = (
       url: details.url,
       httpVersion: "",
       cookies: [],
-      headers: toHarHeaders(correlation?.requestHeaders, HIDDEN_REQUEST_HEADERS),
+      headers: toHarHeaders(correlation?.requestHeaders, hideExtraHeaders ? HIDDEN_REQUEST_HEADERS : NONE_HIDDEN),
       queryString: parseQueryString(details.url),
       headersSize: -1,
       bodySize: -1,
@@ -212,7 +215,7 @@ export const buildCompletedEntry = (
       statusText,
       httpVersion,
       cookies: [],
-      headers: toHarHeaders(details.responseHeaders, HIDDEN_RESPONSE_HEADERS),
+      headers: toHarHeaders(details.responseHeaders, hideExtraHeaders ? HIDDEN_RESPONSE_HEADERS : NONE_HIDDEN),
       content: {
         size: parseContentLength(details.responseHeaders),
         mimeType: parseHeaderValue(details.responseHeaders, "content-type") || "",
@@ -240,7 +243,8 @@ export const buildErrorEntry = (
   details: chrome.webRequest.WebResponseErrorDetails,
   correlation: CorrelationData | undefined,
   requestId: string,
-  error: string
+  error: string,
+  hideExtraHeaders = false
 ): NetworkHarEntry => {
   const startTime = correlation?.startTime ?? details.timeStamp;
 
@@ -252,7 +256,7 @@ export const buildErrorEntry = (
       url: details.url,
       httpVersion: "",
       cookies: [],
-      headers: toHarHeaders(correlation?.requestHeaders, HIDDEN_REQUEST_HEADERS),
+      headers: toHarHeaders(correlation?.requestHeaders, hideExtraHeaders ? HIDDEN_REQUEST_HEADERS : NONE_HIDDEN),
       queryString: parseQueryString(details.url),
       headersSize: -1,
       bodySize: -1,

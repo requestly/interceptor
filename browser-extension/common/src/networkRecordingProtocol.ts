@@ -214,7 +214,10 @@ export interface RecordedDetailsV1 {
   source: "webRequest" | "page";
   api?: "xhr" | "fetch";
   paired?: boolean;
-  /** The final request: the one entry.response belongs to. */
+  /**
+   * The final request: the one entry.response belongs to. An unpaired page capture has no observed
+   * redirects, so this is the request the page sent and the target stays in entry.response.redirectURL.
+   */
   request: {
     method: string;
     url: string;
