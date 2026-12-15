@@ -11,7 +11,6 @@ interface GroupHeaderProps {
   active: boolean;
   paused: boolean;
   editing: boolean;
-  editorKey: number;
   readOnly: boolean;
   otherNames: string[];
   checkbox?: { state: CheckState; disabled: boolean; label: string; onChange: () => void };
@@ -28,7 +27,6 @@ const GroupHeader: React.FC<GroupHeaderProps> = ({
   active,
   paused,
   editing,
-  editorKey,
   readOnly,
   otherNames,
   checkbox,
@@ -81,7 +79,6 @@ const GroupHeader: React.FC<GroupHeaderProps> = ({
   if (editing) {
     return (
       <GroupNameEditor
-        key={editorKey}
         initialName={group.name}
         otherNames={otherNames}
         rowClassName={className}

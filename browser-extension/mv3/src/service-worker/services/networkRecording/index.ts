@@ -8,6 +8,7 @@ import {
   buildErrorEntry,
   buildSdkEntry,
   CorrelationData,
+  isCorsPreflight,
   NetworkHarEntry,
   resolveSdkStartAge,
   resolveSdkStartedAt,
@@ -17,7 +18,19 @@ import { GroupedRecordingSession } from "./groupedSession";
 import { returnFocusToSender as focusSender } from "./returnFocus";
 import { surfaceActionOnStop } from "./stopPolicy";
 import type { StopReason } from "./stopPolicy";
-import { acceptsGroupsOptIn, buildCompleteMessages, buildStartReply, buildSubscribeMessages } from "./groupsPort";
+import {
+  acceptsGroupsOptIn,
+  acceptsResponseDetailsOptIn,
+  buildBodyCaptureStartPayload,
+  buildCompleteMessages,
+  buildStartReply,
+  buildSubscribeMessages,
+  refusesSubscriber,
+  senderOrigin,
+} from "./groupsPort";
+import { pairKey, ResponseDetailsRecorder } from "./responseDetails";
+import { BodyRecorderScripts } from "./bodyRecorderScripts";
+import { addRequestBodyListener, extraHeadersAvailable, RecorderListeners } from "./webRequestListeners";
 import type {
   GroupsManifest,
   NetworkRecordingPortMessage,
@@ -88,6 +101,9 @@ export interface NetworkRecordingConfig {
   // Opt-in to grouped recording (groups, pause, move/delete/undo, manifest). Only `true` counts, and
   // only where the side panel API exists; the start reply then carries `groups: true`.
   groups?: boolean;
+  // Opt-in to response details: the requested version (a literal `true` counts as 1). Accepted only
+  // where extraHeaders exists; the start reply then echoes the version in use.
+  responseDetails?: number | boolean;
 }
 
 // 10 MB per-body cap (bytes), LTS-overridable via config.maxPayloadSize. Sized as a "safe maximum":
@@ -115,6 +131,12 @@ interface NetworkRecordingState {
   openMode?: OpenMode;
   // Present only when the start opted in to groups and was accepted.
   session?: GroupedRecordingSession;
+  // Present only when the start opted in to response details and was accepted.
+  details?: ResponseDetailsRecorder;
+  // Details recordings only: the origin that started it, the only one allowed to subscribe.
+  detailsOrigin?: string;
+  // Details recordings only: removes the tab-scoped request body listener.
+  removeRequestBodyListener?: () => void;
 }
 
 // Opened only when the originating LTS tab AND its window are both gone at stop time, so the user
@@ -238,6 +260,8 @@ const startKeepalive = () => {
     // Sweep orphaned correlation entries (request started, never completed/errored) so they
     // don't leak. Normal entries are deleted on completion; this is only the un-correlated tail.
     sweepStaleCorrelations();
+    const now = Date.now();
+    activeRecordings.forEach((recording) => recording.details?.sweep(now));
   }, KEEPALIVE_PING_MS);
 };
 
@@ -269,7 +293,7 @@ const stopKeepaliveIfIdle = () => {
 //     document_start MAIN-world body-recorder content scripts), which carries headers AND bodies.
 //     Single source, no correlation needed.
 //   - recordAjax === false: the SDK body-recorder scripts are NOT registered (see
-//     registerBodyRecorderScripts), and we still suppress them here — so xhr/fetch are not recorded
+//     bodyRecorderScriptFiles), and we still suppress them here — so xhr/fetch are not recorded
 //     AT ALL. "Record Ajax Requests" is a yes/no on recording them, not a bodies-vs-no toggle.
 // Either way, webRequest must not emit an xhr/fetch entry, so this predicate ignores recordAjax.
 const isAjaxRequest = (type: chrome.webRequest.ResourceType): boolean => type === "xmlhttprequest";
@@ -298,12 +322,14 @@ const onBeforeRequest = (details: chrome.webRequest.WebRequestBodyDetails) => {
 
 // Chrome reports nothing after a redirect to a data: URL, so that request never completes or errors.
 const onBeforeRedirect = (details: chrome.webRequest.WebRedirectionResponseDetails) => {
+  activeRecordings.get(details.tabId)?.details?.onBeforeRedirect(details);
   if (details.redirectUrl.startsWith("data:")) firstSeenStarts.delete(details.requestId);
 };
 
 const onBeforeSendHeaders = (details: chrome.webRequest.WebRequestHeadersDetails) => {
   const recording = activeRecordings.get(details.tabId);
   if (!recording) return;
+  recording.details?.onBeforeSendHeaders(details.requestId, details.requestHeaders);
   if (isAjaxRequest(details.type)) return; // xhr/fetch never recorded via webRequest (SDK source, or recordAjax off)
   if (isExcludedByScope(recording, details.frameId)) return; // top-level scope: skip sub-frame requests
   correlationMap.set(details.requestId, {
@@ -320,6 +346,7 @@ const isOverMaxDuration = (recording: NetworkRecordingState): boolean =>
 const onRequestCompleted = (details: chrome.webRequest.WebResponseCacheDetails) => {
   const recording = activeRecordings.get(details.tabId);
   if (!recording) return;
+  recording.details?.onCompleted(details);
 
   // Prompt auto-stop on a busy page; the per-recording setTimeout is the backstop for a quiet page.
   if (isOverMaxDuration(recording)) {
@@ -336,9 +363,13 @@ const onRequestCompleted = (details: chrome.webRequest.WebResponseCacheDetails) 
   const correlation = correlationMap.get(details.requestId);
   correlationMap.delete(details.requestId);
   const startedAt = takeStartedAt(recording, details.requestId, correlation?.startTime ?? details.timeStamp);
+  const hideExtraHeaders = extraHeadersAvailable();
+  if (hideExtraHeaders && isCorsPreflight(details.method, correlation?.requestHeaders)) return;
 
-  const entry = buildCompletedEntry(details, correlation, nextRequestId());
-  recordEntry(details.tabId, recording, entry, startedAt);
+  const entry = buildCompletedEntry(details, correlation, nextRequestId(), hideExtraHeaders);
+  recordEntry(details.tabId, recording, entry, startedAt, (recorder, groupId) =>
+    recorder.holdWebRequest(entry, groupId, details.requestId)
+  );
 };
 
 const IGNORED_ERRORS = new Set(["net::ERR_CACHE_MISS", "net::ERR_ABORTED", "net::ERR_BLOCKED_BY_CLIENT"]);
@@ -346,6 +377,7 @@ const IGNORED_ERRORS = new Set(["net::ERR_CACHE_MISS", "net::ERR_ABORTED", "net:
 const onRequestError = (details: chrome.webRequest.WebResponseErrorDetails) => {
   const recording = activeRecordings.get(details.tabId);
   if (!recording) return;
+  recording.details?.onErrorOccurred(details);
 
   if (isAjaxRequest(details.type)) return; // xhr/fetch never recorded via webRequest (SDK source, or recordAjax off)
   if (isExcludedByScope(recording, details.frameId)) {
@@ -356,11 +388,15 @@ const onRequestError = (details: chrome.webRequest.WebResponseErrorDetails) => {
   const correlation = correlationMap.get(details.requestId);
   correlationMap.delete(details.requestId);
   const startedAt = takeStartedAt(recording, details.requestId, correlation?.startTime ?? details.timeStamp);
+  const hideExtraHeaders = extraHeadersAvailable();
+  if (hideExtraHeaders && isCorsPreflight(details.method, correlation?.requestHeaders)) return;
 
   if (IGNORED_ERRORS.has(details.error)) return;
 
-  const entry = buildErrorEntry(details, correlation, nextRequestId(), details.error);
-  recordEntry(details.tabId, recording, entry, startedAt);
+  const entry = buildErrorEntry(details, correlation, nextRequestId(), details.error, hideExtraHeaders);
+  recordEntry(details.tabId, recording, entry, startedAt, (recorder, groupId) =>
+    recorder.holdWebRequest(entry, groupId, details.requestId)
+  );
 };
 
 // Time a webRequest request started, for filing it into a group. Consumes the first-hop stamp; a
@@ -376,8 +412,18 @@ const takeStartedAt = (recording: NetworkRecordingState, requestId: string, fall
  * Single funnel for every captured entry (webRequest and SDK). A grouped recording files the entry by
  * the time it STARTED: a request that started during a pause is dropped here, so it is never stored,
  * delivered or counted. A flat recording stores and delivers it as before.
+ *
+ * A response-details recording files and stores the entry here too, so ids, timing, order and the
+ * manifest are those of a recording without details; only delivery waits in the recorder's
+ * in-order hold, which attaches `_details` on release.
  */
-const recordEntry = (tabId: number, recording: NetworkRecordingState, entry: NetworkHarEntry, startedAt: number) => {
+const recordEntry = (
+  tabId: number,
+  recording: NetworkRecordingState,
+  entry: NetworkHarEntry,
+  startedAt: number,
+  hold?: (recorder: ResponseDetailsRecorder, groupId: string | undefined) => void
+) => {
   let groupId: string | undefined;
   if (recording.session) {
     const filed = recording.session.file(entry._request_id as string, startedAt);
@@ -385,6 +431,10 @@ const recordEntry = (tabId: number, recording: NetworkRecordingState, entry: Net
     groupId = filed;
   }
   recordingEntries.get(tabId)?.push(entry);
+  if (recording.details && hold) {
+    hold(recording.details, groupId);
+    return;
+  }
   deliverEntry(tabId, entry, groupId);
 };
 
@@ -421,28 +471,41 @@ const deliverEntry = (tabId: number, entry: NetworkHarEntry, groupId?: string) =
 export const onNetworkBodyCaptured = (
   tabId: number | undefined,
   payload: SdkNetworkPayload | undefined,
-  frameId?: number
+  frameId?: number,
+  documentUrl?: string
 ) => {
   if (tabId === undefined || !payload) return;
   const recording = activeRecordings.get(tabId);
   if (!recording) return; // not recording this tab (stale page script / race)
 
   // Defensive record-scope guard. The body-recorder is registered main-frame-only, so SDK entries
-  // are inherently top-level today — but if allFrames is ever added to registerBodyRecorderScripts,
+  // are inherently top-level today — but if allFrames is ever added to the body-recorder registration,
   // this keeps requestScope "top-level" honest by dropping iframe-originated (frameId !== 0) bodies.
   if (recording.config.requestScope === RequestScope.TOP_LEVEL && frameId !== undefined && frameId !== 0) {
     return;
   }
 
+  const holdPage = (entry: NetworkHarEntry, startedAt: number) => (
+    recorder: ResponseDetailsRecorder,
+    groupId: string | undefined
+  ) =>
+    recorder.holdPage(entry, groupId, {
+      api: payload.api,
+      key: pairKey(payload.method, payload.url, documentUrl),
+      startedAt,
+      requestBody: payload.requestBodyDetails,
+    });
+
   if (recording.session) {
     const startedAt = resolveSdkStartedAt(payload);
     const filedAt = recording.session.msAgo(resolveSdkStartAge(payload, startedAt));
-    recordEntry(tabId, recording, buildSdkEntry(payload, nextRequestId(), startedAt), filedAt);
+    const entry = buildSdkEntry(payload, nextRequestId(), startedAt);
+    recordEntry(tabId, recording, entry, filedAt, holdPage(entry, startedAt));
     return;
   }
 
   const entry = buildSdkEntry(payload, nextRequestId());
-  recordEntry(tabId, recording, entry, Date.now());
+  recordEntry(tabId, recording, entry, Date.now(), holdPage(entry, resolveSdkStartedAt(payload)));
 };
 
 /** Tell the side panel a recording ended and why, so it can flip to a stopped state with the
@@ -476,32 +539,19 @@ const streamCompleteToPorts = (tabId: number, manifest?: GroupsManifest) => {
   postToPorts(tabId, buildCompleteMessages(manifest));
 };
 
-const addWebRequestListeners = () => {
-  if (!chrome.webRequest.onBeforeRequest.hasListener(onBeforeRequest)) {
-    chrome.webRequest.onBeforeRequest.addListener(onBeforeRequest, { urls: ["<all_urls>"] });
-  }
-  if (!chrome.webRequest.onBeforeRedirect.hasListener(onBeforeRedirect)) {
-    chrome.webRequest.onBeforeRedirect.addListener(onBeforeRedirect, { urls: ["<all_urls>"] });
-  }
-  if (!chrome.webRequest.onBeforeSendHeaders.hasListener(onBeforeSendHeaders)) {
-    chrome.webRequest.onBeforeSendHeaders.addListener(onBeforeSendHeaders, { urls: ["<all_urls>"] }, [
-      "requestHeaders",
-    ]);
-  }
-  if (!chrome.webRequest.onCompleted.hasListener(onRequestCompleted)) {
-    chrome.webRequest.onCompleted.addListener(onRequestCompleted, { urls: ["<all_urls>"] }, ["responseHeaders"]);
-  }
-  if (!chrome.webRequest.onErrorOccurred.hasListener(onRequestError)) {
-    chrome.webRequest.onErrorOccurred.addListener(onRequestError, { urls: ["<all_urls>"] });
-  }
-};
+// One listener set for every recording. It carries `extraHeaders` while a response-details recording
+// runs; harBuilder drops the headers it exposes from base entries.
+const webRequestListeners = new RecorderListeners(() => chrome.webRequest, {
+  onBeforeRequest,
+  onBeforeRedirect,
+  onBeforeSendHeaders,
+  onCompleted: onRequestCompleted,
+  onErrorOccurred: onRequestError,
+});
 
-const removeWebRequestListeners = () => {
-  chrome.webRequest.onBeforeRequest.removeListener(onBeforeRequest);
-  chrome.webRequest.onBeforeRedirect.removeListener(onBeforeRedirect);
-  chrome.webRequest.onBeforeSendHeaders.removeListener(onBeforeSendHeaders);
-  chrome.webRequest.onCompleted.removeListener(onRequestCompleted);
-  chrome.webRequest.onErrorOccurred.removeListener(onRequestError);
+const syncWebRequestListeners = () => {
+  if (activeRecordings.size === 0) webRequestListeners.remove();
+  else webRequestListeners.ensure(Array.from(activeRecordings.values()).some((recording) => !!recording.details));
 };
 
 const isValidUrl = (url: string): boolean => {
@@ -583,14 +633,15 @@ const removePortFromAllSubscriptions = (port: chrome.runtime.Port) => {
  * LTS connects a long-lived port (`network-recording`) and subscribes to a target tab.
  * On subscribe we ack, synchronously backfill the buffer (entries from t=0), then register
  * the port for live entries. Because the backfill is synchronous (no await), no live
- * onCompleted can interleave, so there is no gap or duplicate.
+ * onCompleted can interleave, so there is no gap or duplicate. Entries still held for their
+ * details are left out of the backfill; they reach the port live, with `_details`, on release.
  */
 export const initNetworkRecordingPort = () => {
   // Defensive: on SW startup activeRecordings is always empty (no rehydration), so any body-recorder
   // content scripts still registered from a prior SW session that died without teardown are orphans
   // injecting into every browsed tab. Clear them. A live recording re-registers via
-  // registerBodyRecorderScripts on its next start.
-  unregisterBodyRecorderScripts();
+  // bodyRecorderScripts.sync() on its next start.
+  bodyRecorderScripts.unregister();
 
   chrome.runtime.onConnectExternal.addListener((port) => {
     if (port.name !== NETWORK_RECORDING_PORT) return;
@@ -603,17 +654,25 @@ export const initNetworkRecordingPort = () => {
         // Reject subscriptions to tabs that were never recorded, so LTS can tell a bad
         // targetTabId from a genuinely-empty recording. A grouped recording that already stopped
         // still answers from its retained manifest (a flat summary has none, so it is rejected).
-        const retainedManifest = recentSummaries.get(tabId)?.manifest;
+        const retained = recentSummaries.get(tabId);
+        const retainedManifest = retained?.manifest;
         if (!activeRecordings.has(tabId) && !recordingEntries.has(tabId) && !retainedManifest) {
           port.postMessage({ type: "error", error: `No recording for tab ${tabId}` });
+          return;
+        }
+        const recording = activeRecordings.get(tabId);
+        const boundOrigin = recording ? recording.detailsOrigin : retained && retainedDetailsOrigins.get(retained);
+        if (refusesSubscriber(boundOrigin, senderOrigin(port.sender))) {
+          port.postMessage({ type: "error", error: `Recording for tab ${tabId} was started by another origin` });
           return;
         }
 
         // Ack, backfill, then (grouped only) state and the analytics backlog, then register — all
         // synchronous, no await in between. A recording that already ended is followed by its
         // manifest and `complete`, and the port is not registered since nothing else will follow.
-        const recording = activeRecordings.get(tabId);
-        const entries = recordingEntries.get(tabId) || [];
+        const buffered = recordingEntries.get(tabId) || [];
+        const held = recording?.details;
+        const entries = held ? buffered.filter((entry) => !held.isHeld(entry)) : buffered;
         const messages = recording?.session
           ? recording.session.subscribeMessages(entries)
           : buildSubscribeMessages({
@@ -655,53 +714,30 @@ export const initNetworkRecordingPort = () => {
 // registerContentScripts is URL-pattern scoped (no tabId), so while registered the scripts inject
 // into every browsed tab. That's harmless: a non-recorded tab buffers and never flushes (no START),
 // and the SW's onNetworkBodyCaptured drops captures whose tabId isn't an active recording. The
-// scripts are unregistered once the last recording stops.
+// scripts are unregistered once no recording captures xhr/fetch.
 
-// One registered content script bundling the UMD + recorder (ordered js array), so the UMD is
-// guaranteed evaluated before the recorder reads the global `Requestly`.
-const BODY_RECORDER_SCRIPT_ID = "network-recording-body-recorder";
+const BODY_RECORDER_SDK = "libs/requestly-web-sdk.js";
+const BODY_RECORDER_DETAILS_FLAG = "page-scripts/networkBodyRecorderDetails.ps.js";
+const BODY_RECORDER = "page-scripts/networkBodyRecorder.ps.js";
 
-// Registered while ≥1 recording with recordAjax !== false is active. Idempotent: getRegistered →
-// register only the missing ids, so a second concurrent recording doesn't double-register.
-const registerBodyRecorderScripts = async () => {
-  try {
-    const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [BODY_RECORDER_SCRIPT_ID] });
-    if (existing.length) return; // already registered (another concurrent recording)
-    // ONE registration with both files in order: the UMD MUST evaluate before the recorder reads the
-    // global `Requestly`. Multiple files in a single RegisteredContentScript.js array run in array
-    // order, in the same injection — so this guarantees Requestly is defined when the recorder runs.
-    // (Two separate registrations did NOT guarantee cross-script order, which left `Requestly
-    // present? false` and forced a late retry that missed early requests.)
-    await chrome.scripting.registerContentScripts([
-      {
-        id: BODY_RECORDER_SCRIPT_ID,
-        js: ["libs/requestly-web-sdk.js", "page-scripts/networkBodyRecorder.ps.js"],
-        world: "MAIN",
-        runAt: "document_start",
-        matches: ["http://*/*", "https://*/*"],
-        // No rehydration of recordings across SW restarts, so don't persist; cleaned up on SW init.
-        persistAcrossSessions: false,
-      },
-    ]);
-  } catch {
-    // Best-effort: if registration fails (e.g. id already present from a race), body capture
-    // degrades but the recording continues. webRequest still covers non-xhr/fetch.
-  }
+// One registered content script bundling the UMD + recorder (ordered js array), registered while ≥1
+// recording with recordAjax !== false is active. The flag script tells pages that a details recording
+// is running, so they read request bodies for the pre-START buffer only then: no tab reads bodies
+// while every recording is without details.
+const bodyRecorderScriptFiles = (): string[] | undefined => {
+  const ajaxRecordings = Array.from(activeRecordings.values()).filter((r) => r.config.recordAjax !== false);
+  if (ajaxRecordings.length === 0) return undefined;
+  const detailsRecording = ajaxRecordings.some((recording) => recording.details);
+  return [BODY_RECORDER_SDK, ...(detailsRecording ? [BODY_RECORDER_DETAILS_FLAG] : []), BODY_RECORDER];
 };
 
-const unregisterBodyRecorderScripts = async () => {
-  try {
-    await chrome.scripting.unregisterContentScripts({ ids: [BODY_RECORDER_SCRIPT_ID] });
-  } catch {
-    // Already unregistered / never registered — ignore.
-  }
-};
+const bodyRecorderScripts = new BodyRecorderScripts(() => chrome.scripting, bodyRecorderScriptFiles);
 
 const sendBodyCaptureSignal = (tabId: number, action: string) => {
   const recording = activeRecordings.get(tabId);
   const payload =
     action === EXTENSION_MESSAGES.START_NETWORK_BODY_CAPTURE
-      ? { maxPayloadSize: recording?.config.maxPayloadSize, ignoreMediaResponse: true }
+      ? buildBodyCaptureStartPayload(recording?.config.maxPayloadSize, recording?.details?.version)
       : undefined;
   // Relayed by the client content script → page (source "requestly:extension").
   chrome.tabs.sendMessage(tabId, { action, payload }).catch(() => {});
@@ -848,7 +884,7 @@ export const reopenNetworkRecordingPanel = (tabId: number | undefined) => {
  * tab created directly at the URL. The resolution: create the tab at **about:blank** first.
  *   1. about:blank loads instantly and does NOT consume the gesture, so openPanel() in the
  *      tabs.create callback still succeeds (constraint A satisfied).
- *   2. The real URL has NOT started loading, so we can await registerBodyRecorderScripts() AFTER
+ *   2. The real URL has NOT started loading, so we can await bodyRecorderScripts.sync() AFTER
  *      openPanel/resolve, then chrome.tabs.update(tabId, {url}) to navigate — the scripts are now in
  *      place for that navigation's document_start (constraint B satisfied).
  *   3. Because the recorded URL only ever loads ONCE (the post-registration navigation), nothing is
@@ -896,7 +932,7 @@ const createRecordingSurface = (
 export const startNetworkRecording = async (
   url: string,
   config: NetworkRecordingConfig = {},
-  sender?: { tabId?: number; windowId?: number }
+  sender?: { tabId?: number; windowId?: number; origin?: string }
 ): Promise<{
   success: boolean;
   targetTabId?: number;
@@ -904,6 +940,7 @@ export const startNetworkRecording = async (
   code?: string;
   openedMode?: OpenMode;
   groups?: true;
+  responseDetails?: number;
 }> => {
   // Reject a start while the extension is off, so the UI never says "disabled" with a live
   // recording. Read from the in-memory cache (NOT an await).
@@ -923,6 +960,7 @@ export const startNetworkRecording = async (
   // Grouped recording needs the side panel (Chrome/Edge); Firefox and Safari stay flat. Decided here,
   // synchronously, so the reply can acknowledge it.
   const groupsEnabled = acceptsGroupsOptIn(config, !!sidePanelApi);
+  const responseDetailsVersion = acceptsResponseDetailsOptIn(config, extraHeadersAvailable());
 
   // Incognito is gated by the user's "Allow in Incognito" toggle (chrome://extensions), which is
   // NOT programmatically settable. Reject synchronously (NO await — it would forfeit the
@@ -979,6 +1017,17 @@ export const startNetworkRecording = async (
             })
           : undefined,
       };
+      if (responseDetailsVersion) {
+        state.detailsOrigin = sender?.origin ?? "";
+        state.details = new ResponseDetailsRecorder(responseDetailsVersion, {
+          // A hold timer that outlives this recording (Stop, or a new recording on the tab) delivers nothing.
+          deliver: (entry, groupId) => {
+            if (activeRecordings.get(tabId) === state) deliverEntry(tabId, entry, groupId);
+          },
+          setTimer: (run, ms) => setTimeout(run, ms),
+          clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+        });
+      }
 
       activeRecordings.set(tabId, state);
       recordingEntries.set(tabId, []);
@@ -996,14 +1045,20 @@ export const startNetworkRecording = async (
         state.maxDurationTimer = setTimeout(() => stopNetworkRecording(tabId, "max-duration"), config.maxDuration);
       }
 
-      addWebRequestListeners();
+      syncWebRequestListeners();
+      if (state.details) {
+        const details = state.details;
+        state.removeRequestBodyListener = addRequestBodyListener(chrome.webRequest, tabId, (event) => {
+          if (activeRecordings.get(tabId) === state) details.onBeforeRequest(event);
+        });
+      }
       startKeepalive();
       // Open the panel synchronously in this callback — the LTS sendMessage gesture survives the
       // single tabs.create hop (no await before here), so sidePanel.open() succeeds. The tab is on
       // about:blank, so nothing is loading yet.
       openPanel(tabId);
 
-      resolve(buildStartReply({ targetTabId: tabId, openedMode: openMode, groupsEnabled }));
+      resolve(buildStartReply({ targetTabId: tabId, openedMode: openMode, groupsEnabled, responseDetailsVersion }));
 
       // Now register the body-recorder scripts, THEN navigate the blank tab to the real URL. The
       // await is AFTER openPanel/resolve, so it costs neither the gesture nor the LTS response.
@@ -1012,7 +1067,7 @@ export const startNetworkRecording = async (
       // the page rather than leaving it in the omnibox (the blank tab held no focus). Best-effort.
       const navigate = () => chrome.tabs.update(tabId, { url, active: true }).catch(() => {});
       if (config.recordAjax !== false) {
-        registerBodyRecorderScripts().then(navigate, navigate);
+        bodyRecorderScripts.sync().then(navigate, navigate);
       } else {
         navigate();
       }
@@ -1109,6 +1164,8 @@ export const stopNetworkRecording = (
     return { success: false, error: `No active recording for tab ${targetTabId}` };
   }
 
+  // Held entries go out first, so they precede the manifest and `complete` and are counted.
+  recording.details?.flush();
   const entries = recordingEntries.get(targetTabId) || [];
 
   if (recording.maxDurationTimer !== undefined) clearTimeout(recording.maxDurationTimer);
@@ -1119,7 +1176,7 @@ export const stopNetworkRecording = (
   // path regardless of who triggered this stop (LTS or the side panel) — so retain it briefly.
   // A grouped recording builds its final manifest first so the summary carries the same one.
   const manifest = recording.session?.finish({ timeLimitReached: reason === "max-duration" });
-  retainSummary(buildSummary(recording, entries.length, manifest));
+  retainSummary(buildSummary(recording, entries.length, manifest), recording.detailsOrigin);
 
   // Signal subscribed LTS ports before tearing down the buffer.
   streamCompleteToPorts(targetTabId, manifest);
@@ -1132,12 +1189,10 @@ export const stopNetworkRecording = (
   recordingEntries.delete(targetTabId);
   clearFirstSeenStarts(targetTabId);
   tabService.removeData(targetTabId, TAB_SERVICE_DATA.NETWORK_RECORDING);
+  recording.removeRequestBodyListener?.();
 
-  if (activeRecordings.size === 0) {
-    removeWebRequestListeners();
-    // v2: no recordings left — stop injecting the body-recorder content scripts into every browsed tab.
-    unregisterBodyRecorderScripts();
-  }
+  syncWebRequestListeners();
+  bodyRecorderScripts.sync();
   stopKeepaliveIfIdle();
 
   // A time-limit stop ends like the user's own Stop. Failures leave the surface and its banner in
@@ -1157,10 +1212,12 @@ export const stopNetworkRecording = (
 // Summaries are retained for a short window after a recording ends so a stream consumer can
 // fetch them on `complete` even though the buffer/state are already torn down.
 const recentSummaries = new Map<number, RecordingSummary>();
+const retainedDetailsOrigins = new WeakMap<RecordingSummary, string>();
 const SUMMARY_RETENTION_MS = 5 * 60 * 1000;
 
-const retainSummary = (summary: RecordingSummary) => {
+const retainSummary = (summary: RecordingSummary, detailsOrigin?: string) => {
   recentSummaries.set(summary.targetTabId, summary);
+  if (detailsOrigin !== undefined) retainedDetailsOrigins.set(summary, detailsOrigin);
   setTimeout(() => {
     const current = recentSummaries.get(summary.targetTabId);
     if (current === summary) recentSummaries.delete(summary.targetTabId);
@@ -1194,6 +1251,7 @@ export interface NetworkRecordingPanelState {
   // Grouped recordings only. `view` places every entry (view.groups[].requestIds); entries that are
   // in no group were deleted. After Stop, `manifest` stands in for the live view.
   groupsEnabled?: true;
+  responseDetails?: number;
   view?: PanelGroupsView;
   endTime?: number;
   manifest?: GroupsManifest;
@@ -1216,12 +1274,15 @@ export const getNetworkRecordingState = (tabId: number): NetworkRecordingPanelSt
     };
   }
 
+  const buffered = recordingEntries.get(tabId) || [];
+  const held = recording.details;
   return {
     active: true,
-    entries: recordingEntries.get(tabId) || [],
+    entries: held ? buffered.filter((entry) => !held.isHeld(entry)) : buffered,
     startTime: recording.startTime,
     url: recording.url,
     ...(recording.session ? { groupsEnabled: true as const, view: recording.session.view() } : {}),
+    ...(recording.details ? { responseDetails: recording.details.version } : {}),
   };
 };
 
@@ -1272,10 +1333,11 @@ const cleanupRecording = (tabId: number) => {
   cancelDisconnectGrace(tabId);
   const recording = activeRecordings.get(tabId);
   let manifest: GroupsManifest | undefined;
+  recording?.details?.flush();
   if (recording) {
     if (recording.maxDurationTimer !== undefined) clearTimeout(recording.maxDurationTimer);
     manifest = recording.session?.finish();
-    retainSummary(buildSummary(recording, recordingEntries.get(tabId)?.length ?? 0, manifest));
+    retainSummary(buildSummary(recording, recordingEntries.get(tabId)?.length ?? 0, manifest), recording.detailsOrigin);
   }
   streamCompleteToPorts(tabId, manifest);
   // The recorded tab closed — its panel is gone with it, but send for contract completeness.
@@ -1283,10 +1345,9 @@ const cleanupRecording = (tabId: number) => {
   activeRecordings.delete(tabId);
   recordingEntries.delete(tabId);
   clearFirstSeenStarts(tabId);
-  if (activeRecordings.size === 0) {
-    removeWebRequestListeners();
-    unregisterBodyRecorderScripts(); // no recordings left — stop injecting the body-recorder scripts
-  }
+  recording?.removeRequestBodyListener?.();
+  syncWebRequestListeners();
+  bodyRecorderScripts.sync();
   stopKeepaliveIfIdle();
 };
 
@@ -1301,5 +1362,5 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 // opens while an ajax-recording is active, so a mid-session incognito window still captures bodies.
 chrome.windows.onCreated.addListener(() => {
   const anyAjaxRecording = Array.from(activeRecordings.values()).some((r) => r.config.recordAjax !== false);
-  if (anyAjaxRecording) registerBodyRecorderScripts();
+  if (anyAjaxRecording) bodyRecorderScripts.sync();
 });

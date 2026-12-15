@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  attachDetails,
   buildSdkEntry,
   resolveSdkStartAge,
   resolveSdkStartedAt,
@@ -99,5 +100,17 @@ describe("buildSdkEntry", () => {
       Object.keys(entry).some((key) => key.toLowerCase().includes("group")),
       false
     );
+  });
+});
+
+describe("attachDetails", () => {
+  it("adds only a top-level _details, and the builders never add it", () => {
+    const built = buildSdkEntry(payload({ requestData: "x", response: "y" }), "r1", NOW);
+    assert.equal("_details" in built, false);
+    const before = JSON.parse(JSON.stringify(built));
+    attachDetails(built, { v: 1, omitted: "budget" });
+    const { _details, ...rest } = built;
+    assert.deepEqual(_details, { v: 1, omitted: "budget" });
+    assert.deepEqual(JSON.parse(JSON.stringify(rest)), before);
   });
 });
