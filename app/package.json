@@ -164,7 +164,7 @@
     "remark-gfm": "^4.0.0",
     "rrweb": "2.0.0-alpha.14",
     "rrweb-player": "2.0.0-alpha.14",
-    "semver": "^7.5.4",
+    "semver": "^7.8.6",
     "styled-components": "^6.1.8",
     "ua-parser-js": "^1.0.2",
     "uuid": "^8.3.2",
