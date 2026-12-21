@@ -15,7 +15,7 @@
     "url": "https://requestly.com/"
   },
   "engines": {
-    "node": ">=18.18.0",
+    "node": ">=22.0.0",
     "npm": ">=8.0.0"
   },
   "license": "SEE LICENSE IN LICENSE",
@@ -59,6 +59,7 @@
     "@codemirror/lang-javascript": "^6.2.2",
     "@codemirror/lang-json": "^6.0.1",
     "@codemirror/lang-markdown": "^6.2.5",
+    "@codemirror/search": "^6.5.6",
     "@devtools-ds/navigation": "^1.2.1",
     "@devtools-ds/object-inspector": "^1.2.1",
     "@devtools-ds/table": "^1.2.1",
@@ -72,5 +73,10 @@
     "react-dom": "^18.2.0",
     "react-split": "^2.0.14",
     "uuid": "^9.0.0"
+  },
+  "overrides": {
+    "@rollup/plugin-terser": {
+      "serialize-javascript": "7.1.4"
+    }
   }
 }

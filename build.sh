@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Stop on the first failed step, so a failed build is never copied to public/ and deployed.
+set -e
 
 export GENERATE_SOURCEMAP=false
 export CI=false
@@ -11,7 +13,7 @@ fi
 
 # Build script for all components
 echo -e "\n\033[1;37m\033[44m***** Cleaning public directory *****\033[0m"
-rm -r public
+rm -rf public
 mkdir public
 
 echo -e "\n\033[1;37m\033[44m***** Generating Analytics Vendors Dist Files *****\033[0m"

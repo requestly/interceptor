@@ -109,62 +109,62 @@ export const RQBreadcrumb: React.FC<Props> = ({
     setIsEditRecord(true);
   };
 
+  // WCAG 1.3.1: every child of the <ol> is an <li>; separators are decorative.
   return breadcrumbs.length > 0 ? (
-    <ol className="rq-breadcrumb">
-      {loading ? (
-        <Skeleton.Input active size="small" block />
-      ) : (
-        breadcrumbs.map(({ label, isEditable, pathname, disabled: isPathDisabled }, index) => {
-          return (
-            <>
-              {isEditable ? (
-                isEditRecord ? (
-                  <Input
-                    autoFocus
-                    value={name}
-                    onChange={handleOnChange}
-                    placeholder={placeholder}
-                    className={`rq-breadcrumb-input`}
-                    onBlur={() => {
-                      handleOnBlur();
-                    }}
-                    onPressEnter={() => {
-                      handleOnBlur();
-                    }}
-                  />
-                ) : (
-                  <div key={index} className="rq-breadcrumb-record-name" title={name || placeholder}>
-                    <Typography.Text className="record-name" ellipsis={true} onClick={handleRecordNameEditClick}>
-                      {name || placeholder}
-                    </Typography.Text>
-                    {disabled || !isValidPermission ? null : (
-                      <MdOutlineEdit className="edit-icon" onClick={handleRecordNameEditClick} />
-                    )}
-                  </div>
-                )
-              ) : (
-                <>
-                  {isPathDisabled || !isValidPermission ? (
-                    <li key={index} className="rq-breadcrumb-item">
-                      {label}
-                    </li>
+    <nav aria-label="Breadcrumb">
+      <ol className="rq-breadcrumb">
+        {loading ? (
+          <li className="rq-breadcrumb-list-item">
+            <Skeleton.Input active size="small" block />
+          </li>
+        ) : (
+          breadcrumbs.map(({ label, isEditable, pathname, disabled: isPathDisabled }, index) => {
+            const isLast = index === breadcrumbs.length - 1;
+            return (
+              <li key={index} className="rq-breadcrumb-list-item" aria-current={isLast ? "page" : undefined}>
+                {isEditable ? (
+                  isEditRecord ? (
+                    <Input
+                      autoFocus
+                      value={name}
+                      onChange={handleOnChange}
+                      placeholder={placeholder}
+                      className={`rq-breadcrumb-input`}
+                      onBlur={() => {
+                        handleOnBlur();
+                      }}
+                      onPressEnter={() => {
+                        handleOnBlur();
+                      }}
+                    />
                   ) : (
-                    <Link key={index} to={pathname} className="rq-breadcrumb-item">
-                      {label}
-                    </Link>
-                  )}
-                </>
-              )}
+                    <div className="rq-breadcrumb-record-name" title={name || placeholder}>
+                      <Typography.Text className="record-name" ellipsis={true} onClick={handleRecordNameEditClick}>
+                        {name || placeholder}
+                      </Typography.Text>
+                      {disabled || !isValidPermission ? null : (
+                        <MdOutlineEdit className="edit-icon" onClick={handleRecordNameEditClick} />
+                      )}
+                    </div>
+                  )
+                ) : isPathDisabled || !isValidPermission ? (
+                  <span className="rq-breadcrumb-item">{label}</span>
+                ) : (
+                  <Link to={pathname} className="rq-breadcrumb-item">
+                    {label}
+                  </Link>
+                )}
 
-              {index < breadcrumbs.length - 1 ? (
-                <span key={index} className="rq-breadcrumb-separator">
-                  <MdOutlineChevronRight />
-                </span>
-              ) : null}
-            </>
-          );
-        })
-      )}
-    </ol>
+                {isLast ? null : (
+                  <span className="rq-breadcrumb-separator" aria-hidden="true">
+                    <MdOutlineChevronRight />
+                  </span>
+                )}
+              </li>
+            );
+          })
+        )}
+      </ol>
+    </nav>
   ) : null;
 };

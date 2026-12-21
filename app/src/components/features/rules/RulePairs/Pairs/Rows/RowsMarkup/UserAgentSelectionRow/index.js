@@ -46,7 +46,7 @@ const UserAgentSelectionRow = ({ rowIndex, pair, pairIndex, isInputDisabled }) =
 
   const getCurrentUserAgentValue = () => {
     return {
-      label: pair.env.replace("msie.msie", "Internet Explorer ").replace(/[.|_]/, " "),
+      label: pair.env.replace("msie.msie", "Internet Explorer ").replace(/[.|_]/g, " "),
     };
   };
 
@@ -131,6 +131,7 @@ const UserAgentSelectionRow = ({ rowIndex, pair, pairIndex, isInputDisabled }) =
         ) : (
           <Select
             showSearch
+            aria-label="User agent"
             size="large"
             style={{ width: "100%" }}
             disabled={isInputDisabled || pair.envType === ""}

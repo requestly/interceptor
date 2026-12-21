@@ -80,9 +80,15 @@ const PageScriptMessageHandler = {
   },
 
   messageHandler: function (message) {
+    // Only listeners registered through addMessageListener: an action named after an inherited
+    // Object member (constructor, toString, __proto__ ...) must not reach a prototype method.
+    if (!Object.prototype.hasOwnProperty.call(this.messageListeners, message.action)) {
+      return;
+    }
+
     const messageListener = this.messageListeners[message.action];
 
-    if (messageListener) {
+    if (typeof messageListener === "function") {
       const response = messageListener(message);
 
       if (response) {
@@ -92,19 +98,6 @@ const PageScriptMessageHandler = {
   },
 
   init: function () {
-    // Handle Backward compatibility
-    // We have updated domain to .io in newer version of extensions but older extension versions
-    // will still try to send message to .in So this script is essentially running in .in page
-    // Hence, we should post message to .in instead of .io (as per config)
-    // To fix this Modify the config when this script is running in .in domain
-    // To be removed after June
-    if (
-      window.location.hostname.indexOf("requestly.in") !== -1 &&
-      this.constants.DOMAIN.indexOf("requestly.io") !== -1
-    ) {
-      this.constants.DOMAIN = this.constants.DOMAIN.replace(".io", ".in");
-    }
-
     if (!this.isInitialized) {
       window.addEventListener("message", this.handleMessageReceived.bind(this));
       this.isInitialized = true;

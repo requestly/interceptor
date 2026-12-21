@@ -12,7 +12,9 @@ interface ContentScriptMessage {
 
 type MessageCallback = (args: unknown) => void;
 
-const eventCallbackMap: Record<string, MessageCallback> = {};
+// A Map, not a plain object: the lookup key is built from page messages, and a Map never
+// resolves a key to an inherited Object member (__defineGetter__, __lookupGetter__ ...).
+const eventCallbackMap = new Map<string, MessageCallback>();
 let requestId = 1;
 
 const constants = {
@@ -27,16 +29,17 @@ const registerCallback = (message: ContentScriptMessage, callback: MessageCallba
 
   // Message has requestId when we are sending response
   const requestIdToUse = requestId;
-  eventCallbackMap[message.action + "_" + requestIdToUse] = callback;
+  eventCallbackMap.set(message.action + "_" + requestIdToUse, callback);
   message.requestId = requestIdToUse;
 };
 
 const invokeCallback = (event: MessageEvent): void => {
-  const callbackRef = eventCallbackMap[event.data.action + "_" + event.data.requestId];
+  const callbackKey = event.data.action + "_" + event.data.requestId;
+  const callbackRef = eventCallbackMap.get(callbackKey);
 
   if (typeof callbackRef === "function") {
     // We should remove the entry from map first before executing the callback otherwise we will store stale references of functions
-    delete eventCallbackMap[event.data.action];
+    eventCallbackMap.delete(callbackKey);
     callbackRef(event.data.response);
   }
 };

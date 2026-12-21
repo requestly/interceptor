@@ -4,5 +4,6 @@
 
 .csp-header-checkbox .ant-checkbox-checked .ant-checkbox-inner {
   background-color: #4f5053;
-  border-color: #4f5053;
+  /* WCAG 1.4.11: #4f5053 on the row (#282828) is 1.83:1; #7a7a7a gives the edge 3:1. */
+  border-color: #7a7a7a;
 }

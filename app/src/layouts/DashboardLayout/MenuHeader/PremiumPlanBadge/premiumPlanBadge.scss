@@ -2,13 +2,12 @@
   font-size: var(--requestly-font-size-sm, 12px);
   padding-left: 8px;
   padding-right: 8px;
-  color: var(--requestly-color-error);
+  color: var(--requestly-color-error-300); // ~6.5:1 on #22272e (error-500 was 3.11:1)
 }
 
 .premium-plan-name {
   background-color: #30363d;
   border: 1px solid rgba(205, 217, 229, 0.1);
-  background-image: linear-gradient(180deg, #373e47, #30363d 90%);
   color: #adbac7;
   border-radius: 5px 0px 0px 5px;
   font-size: var(--requestly-font-size-sm, 12px);
@@ -21,7 +20,7 @@
 .premium-plan-badge-container {
   font-weight: 500;
   background-color: #22272e;
-  border: 1px solid rgba(205, 217, 229, 0.1);
+  border: 1px solid #6e7681; // ~4:1 against the #141414 header (was 1.25:1)
   border-radius: 5px;
   text-align: center;
   display: flex;

@@ -1,4 +1,6 @@
 import { CLIENT_MESSAGES, EXTENSION_MESSAGES } from "common/constants";
+import { fetchCallKey, fetchStartKey, FetchStarts } from "./fetchStarts";
+import { bodyChars, capturesRequestBody, requestBodyDetails } from "./requestBodyDetails";
 
 /**
  * MAIN-world page script for Network Interceptor v2 — body + header capture for XHR/Fetch.
@@ -75,8 +77,12 @@ const applyCaps = (data, cfg) => {
   //                 being recorded). Drop captures and free the buffer. We do NOT call
   //                 clearInterceptors — that would nuke other SDK consumers (e.g. session recording).
   let state = "buffering";
+  // Set by networkBodyRecorderDetails.js, which the service worker registers ahead of this script
+  // only while a recording that asked for response details is running.
+  const detailsRecordingActive = window.__rqNetworkBodyDetailsRecording === true;
   let registered = false;
   let buffer = [];
+  let bufferedBodyChars = 0;
   // Init default; overwritten by the SW's resolved value on the START signal (keep in sync with
   // DEFAULT_MAX_PAYLOAD_SIZE in networkRecording/index.ts).
   let cfg = { maxPayloadSize: 10 * 1024 * 1024, ignoreMediaResponse: true };
@@ -96,7 +102,47 @@ const applyCaps = (data, cfg) => {
     window.postMessage({ source: "requestly:client", action, payload }, window.location.href);
   };
 
-  const emit = (data) => postToExtension(CLIENT_MESSAGES.NETWORK_BODY_CAPTURED, applyCaps(data, cfg));
+  // startedMsAgo is the start's age on this page's monotonic clock, taken as it is posted, so a
+  // grouped recording can file the request even if the wall clock steps in the meantime. postedAtHr
+  // and postedAt let the service worker add the time the message spent in the relay.
+  const emit = ({ startedAtMonotonic, requestBody, ...data }) => {
+    const bodyDetails = requestBodyDetails(cfg.responseDetails, data.method, requestBody);
+    postToExtension(
+      CLIENT_MESSAGES.NETWORK_BODY_CAPTURED,
+      applyCaps(
+        {
+          ...data,
+          startedMsAgo: performance.now() - startedAtMonotonic,
+          postedAtHr: performance.timeOrigin + performance.now(),
+          postedAt: Date.now(),
+          ...(bodyDetails ? { requestBodyDetails: bodyDetails } : {}),
+        },
+        cfg
+      )
+    );
+  };
+
+  const fetchStarts = new FetchStarts(() => performance.now());
+
+  // Wraps the SDK's fetch to time each call when it is made. The page gets the same response or
+  // error; nothing is recorded once capture has stopped.
+  const timeFetchCalls = () => {
+    const sdkFetch = window.fetch;
+    window.fetch = function (...args) {
+      let ended = () => {};
+      if (state !== "stopped") {
+        try {
+          ended = fetchStarts.begin(fetchCallKey(args[0], args[1], document.baseURI));
+        } catch {
+          // An unparseable URL: fetch rejects it below.
+        }
+      }
+      return sdkFetch.apply(this, args).then(undefined, (error) => {
+        ended();
+        throw error;
+      });
+    };
+  };
 
   // Arm the interceptor IMMEDIATELY at injection — do NOT wait for the START signal.
   //
@@ -117,11 +163,34 @@ const applyCaps = (data, cfg) => {
     // so it resolves the global binding regardless of how the file scope reflects onto window.
     if (typeof Requestly === "undefined" || !Requestly?.Network?.intercept) return; // UMD not present yet
     registered = true;
-    // overrideResponse=false → observe only, never block/alter the real response.
+    // overrideResponse=false → observe only, never block/alter the real response. The SDK asks
+    // captureRequestBody per request when it is sent, before reading: never for POST, after START
+    // only for a details recording, and before it for the buffer only while a details recording is
+    // running (bounded; emit drops them if START did not ask for details).
     Requestly.Network.intercept(
       /.*/,
-      (data) => {
+      (rawData) => {
         if (state === "stopped") return;
+        // Stamp the start now, on the RAW capture: the pre-START buffer holds raw data, so a stamp
+        // taken at flush time would date every buffered request by the flush. Carried through
+        // applyCaps' spread; the service worker validates it and falls back when it looks wrong.
+        // XHR's responseTime spans the whole request; fetch's ends at the headers and the body is
+        // read before this runs, so a fetch takes the start timed when it was called if it can.
+        const now = performance.now();
+        const latestStart = now - (Number(rawData.responseTime) || 0);
+        const fetchStart =
+          rawData.api === "fetch"
+            ? fetchStarts.take(fetchStartKey(rawData.method, rawData.url), latestStart)
+            : undefined;
+        const startedAtMonotonic = fetchStart ?? latestStart;
+        const { requestBody, ...report } = rawData;
+        const data = { ...report, startedAt: Date.now() - (now - startedAtMonotonic), startedAtMonotonic };
+        if (
+          requestBody &&
+          capturesRequestBody(rawData.method, state, cfg.responseDetails, bufferedBodyChars, detailsRecordingActive)
+        ) {
+          data.requestBody = requestBody;
+        }
         if (state === "buffering") {
           // Hold until START resolves the caps, then flush in order. Hard-cap the buffer so a tab
           // that is slow to START — or never will (a non-recorded tab the broad registration landed
@@ -129,13 +198,19 @@ const applyCaps = (data, cfg) => {
           // most recent MAX_BUFFERED_ENTRIES; drop the oldest. (Kept raw, not pre-capped, so the
           // flush applies the START-resolved maxPayloadSize — capping here would use the default.)
           buffer.push(data);
-          if (buffer.length > MAX_BUFFERED_ENTRIES) buffer.shift();
+          bufferedBodyChars += bodyChars(data);
+          if (buffer.length > MAX_BUFFERED_ENTRIES) bufferedBodyChars -= bodyChars(buffer.shift());
           return;
         }
         emit(data); // live
       },
-      false
+      {
+        overrideResponse: false,
+        captureRequestBody: ({ method }) =>
+          capturesRequestBody(method, state, cfg.responseDetails, bufferedBodyChars, detailsRecordingActive),
+      }
     );
+    timeFetchCalls();
     // Pull-based handshake: announce readiness so the SW sends START (with resolved caps) now that
     // we're armed and listening. We do NOT rely on the SW push-sending START — that can race the
     // content-script relay's listener and be dropped.
@@ -179,6 +254,8 @@ const applyCaps = (data, cfg) => {
         stopReadyHandshake();
         state = "stopped";
         buffer = [];
+        bufferedBodyChars = 0;
+        fetchStarts.clear();
         return;
       }
       readyAttempts += 1;
@@ -202,6 +279,7 @@ const applyCaps = (data, cfg) => {
       const incoming = event.data.payload || {};
       if (typeof incoming.maxPayloadSize === "number") cfg.maxPayloadSize = incoming.maxPayloadSize;
       if (typeof incoming.ignoreMediaResponse === "boolean") cfg.ignoreMediaResponse = incoming.ignoreMediaResponse;
+      if (typeof incoming.responseDetails === "number") cfg.responseDetails = incoming.responseDetails;
       // Only the first START matters. "live" = already started (ignore the handshake's retried
       // READYs' duplicate STARTs); "stopped" = STOPped, or the handshake gave up before START
       // arrived (>6s, effectively never for a recorded tab) — don't resurrect either.
@@ -212,6 +290,7 @@ const applyCaps = (data, cfg) => {
       // now-resolved caps — then go live.
       const pending = buffer;
       buffer = [];
+      bufferedBodyChars = 0;
       state = "live";
       pending.forEach(emit);
     } else if (event.data.action === EXTENSION_MESSAGES.STOP_NETWORK_BODY_CAPTURE) {
@@ -220,6 +299,8 @@ const applyCaps = (data, cfg) => {
       stopReadyHandshake();
       state = "stopped";
       buffer = [];
+      bufferedBodyChars = 0;
+      fetchStarts.clear();
     }
   });
 })();

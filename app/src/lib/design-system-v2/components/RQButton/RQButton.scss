@@ -18,7 +18,7 @@
     justify-content: center;
     align-items: center;
     gap: 2px;
-    color: rgba(255, 255, 255, 0.6);
+    color: rgba(255, 255, 255, 0.85); // ~4.9:1 on primary (0.6 was 3.21:1)
 
     font-style: normal;
     font-weight: 400;
@@ -141,8 +141,10 @@
     background: var(--requestly-color-primary, #004eeb);
     border: 1px solid var(--requestly-color-white-t-20, rgba(255, 255, 255, 0.12));
 
+    // WCAG 1.4.3: white text on primary-soft (#3c7ff3) is 3.8:1 and the hotkey hint 3.2:1.
+    // Darken on hover instead: 8.4:1 for the label, 6.5:1 for the hint.
     &:hover {
-      background: var(--requestly-color-primary-soft, #3c7ff3);
+      background: var(--requestly-color-primary-600, #003cca);
     }
 
     &:active {

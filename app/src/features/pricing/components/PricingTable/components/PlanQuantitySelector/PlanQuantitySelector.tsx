@@ -1,9 +1,11 @@
-import React, { useMemo, useEffect, useCallback } from "react";
+import React, { useMemo, useEffect, useCallback, useId } from "react";
 import { InputNumber, Select } from "antd";
 import { PRICING } from "features/pricing/constants/pricing";
 import { getUserAuthDetails } from "store/slices/global/user/selectors";
 import { useSelector } from "react-redux";
 import { isPremiumUser } from "utils/PremiumUtils";
+import { getPrettyPlanName } from "utils/FormattingHelper";
+import { capitalize } from "lodash";
 
 interface PlanQuantityOption {
   label: string;
@@ -30,15 +32,17 @@ const DEFAULT_QUANTITY_OPTIONS: PlanQuantityOption[] = [
 ];
 
 const QuantityInput: React.FC<{
+  label: string;
   minQuantity: number;
   value: number;
   handleQuantityChange: (value: number) => void;
-}> = ({ minQuantity, value, handleQuantityChange }) => (
+}> = ({ label, minQuantity, value, handleQuantityChange }) => (
   <div className="quantity-selector">
     <InputNumber
       style={{ width: "104px", height: "32px", display: "flex", alignItems: "center" }}
       size="small"
       type="number"
+      aria-label={label}
       min={minQuantity}
       max={1000}
       maxLength={4}
@@ -50,17 +54,28 @@ const QuantityInput: React.FC<{
 );
 
 const QuantitySelect: React.FC<{
+  label: string;
   options: PlanQuantityOption[];
   value: number;
   handleQuantityChange: (value: number, skipNotification?: boolean) => void;
-}> = ({ options, value, handleQuantityChange }) => (
-  <Select
-    className="pricing-plan-quantity-selector__select"
-    options={options}
-    value={value}
-    onChange={(val) => handleQuantityChange(val)}
-  />
-);
+}> = ({ label, options, value, handleQuantityChange }) => {
+  // antd copies aria-label onto the wrapper div too (not allowed there, WCAG 4.1.2); a <label> names only the input.
+  const id = useId();
+  return (
+    <>
+      <label htmlFor={id} className="visually-hidden">
+        {label}
+      </label>
+      <Select
+        id={id}
+        className="pricing-plan-quantity-selector__select"
+        options={options}
+        value={value}
+        onChange={(val) => handleQuantityChange(val)}
+      />
+    </>
+  );
+};
 
 export const PlanQuantitySelector: React.FC<PlanQuantitySelectorProps> = ({
   currentSeats,
@@ -123,12 +138,22 @@ export const PlanQuantitySelector: React.FC<PlanQuantitySelectorProps> = ({
     columnPlanName === PRICING.PLAN_NAMES.BASIC
   )
     return null;
+  const label = `Number of members for ${capitalize(getPrettyPlanName(columnPlanName))} plan`;
+
   if (isNewCheckoutFlowEnabled) {
-    return <QuantitySelect options={filteredOptions} value={quantity} handleQuantityChange={handleQuantityChange} />;
+    return (
+      <QuantitySelect
+        label={label}
+        options={filteredOptions}
+        value={quantity}
+        handleQuantityChange={handleQuantityChange}
+      />
+    );
   }
 
   return (
     <QuantityInput
+      label={label}
       minQuantity={minQuantity}
       value={quantity ?? minQuantity}
       handleQuantityChange={handleQuantityChange}

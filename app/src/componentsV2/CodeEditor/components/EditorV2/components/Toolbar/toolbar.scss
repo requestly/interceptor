@@ -33,7 +33,7 @@
     gap: 1rem;
 
     .code-editor-custom-options-title {
-      color: var(--requestly-color-text-placeholder);
+      color: var(--requestly-color-text-subtle); // placeholder grey was 4.26:1 on #2d2d2d
       font-size: var(--requestly-font-size-xs);
     }
 

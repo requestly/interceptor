@@ -1,6 +1,6 @@
 {
   "name": "@requestly/browser-extension-mv3",
-  "version": "26.6.10",
+  "version": "26.12.16",
   "description": "Browser extension acting as Web Debugging Proxy to Intercept & Modify HTTP(s) Requests",
   "homepage": "https://requestly.com",
   "private": true,
@@ -18,7 +18,7 @@
     "url": "https://requestly.com/"
   },
   "engines": {
-    "node": ">=18.18.0",
+    "node": ">=22.0.0",
     "npm": ">=8.0.0"
   },
   "license": "SEE LICENSE IN LICENSE",
@@ -32,6 +32,7 @@
     "watch": "rm -rf dist && rollup -cw",
     "start:firefox": "web-ext run -s dist",
     "test": "playwright test",
+    "test:recorder": "node tests/recorder/run.js",
     "pretest": "npm run build",
     "release": "sh scripts/release-extension.sh",
     "prerelease": "sh ../install.sh",
@@ -39,7 +40,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.44.1",
-    "@requestly/web-sdk": "0.15.1",
+    "@requestly/web-sdk": "0.16.0",
     "@rollup/plugin-json": "^5.0.0",
     "@rollup/plugin-node-resolve": "^15.2.3",
     "@rollup/plugin-terser": "^0.4.4",
@@ -51,5 +52,16 @@
     "tslib": "^2.4.0",
     "typescript": "^4.9.5",
     "web-ext": "^8.3.0"
+  },
+  "overrides": {
+    "web-ext": {
+      "tmp": "0.2.7",
+      "firefox-profile": "4.7.1",
+      "fx-runner": "1.7.0"
+    },
+    "@rollup/plugin-terser": {
+      "serialize-javascript": "7.1.4"
+    },
+    "cross-spawn": "7.1.2"
   }
 }

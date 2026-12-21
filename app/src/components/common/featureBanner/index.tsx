@@ -33,10 +33,7 @@ export const FeatureBanner: React.FC<BannerProps> = ({
         <div className="feature-banner">
           <img alt={bannerTitle} className="hero-img" src={bannerImg} />
           <div className="header">{bannerTitle}</div>
-          {/* remove this inline style */}
-          <div className="text-dark-gray" style={{ color: "#b0b0b5b3" }}>
-            {description}
-          </div>
+          <div className="text-dark-gray">{description}</div>
         </div>
       </Col>
     </Row>

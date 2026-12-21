@@ -34,7 +34,15 @@ ol.rq-breadcrumb {
     text-decoration: underline;
   }
 
-  a.rq-breadcrumb-item:last-child {
+  // Each item sits in its own <li>; the current page is the last one.
+  li.rq-breadcrumb-list-item {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  li.rq-breadcrumb-list-item:last-child > a.rq-breadcrumb-item {
     color: var(--requestly-color-text-default);
   }
 

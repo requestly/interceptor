@@ -77,6 +77,20 @@
   border: 1px solid var(--requestly-color-white-t-10);
 }
 
+// WCAG 1.4.11: the editor (#1a1a1a) on its row (#2d2d2d) is 1.26:1, so the editor and
+// its resize handle get one #7a7a7a outline (3.2:1).
+.code-editor-resizable {
+  .code-editor {
+    border: 1px solid #7a7a7a;
+    border-bottom: none;
+    border-radius: 4px 4px 0 0;
+  }
+
+  .custom-handle {
+    border-color: #7a7a7a;
+  }
+}
+
 .code-editor-character-count {
   text-align: right;
   margin-right: 8px;

@@ -8,7 +8,7 @@ This repository contains most of the modules that make up Requestly.
 
 ### Install
 
-Please make sure that Node version >= 18.18.0 is installed on your system.
+Please make sure that Node version >= 20.0.0 is installed on your system.
 
 #### Windows Users
 
@@ -23,6 +23,8 @@ Then proceed with the installation:
 ```sh
 sh install.sh local
 ```    
+
+This also installs the git pre-commit hook (Husky): the app depends on the root package (`file:..`), and installing the app runs its `prepare: husky install`. The root `.npmrc` sets `ignore-scripts=true`, so a plain `npm install` at the root alone does not install it. If you install without the script, run `npx husky install` once.
 
 ### Build
 

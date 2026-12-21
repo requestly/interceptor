@@ -98,7 +98,7 @@ const SecretsLayout = ({ children }: { children?: React.ReactNode }) => {
   const hideManageProvidersButton =
     isOnManageProvidersPage || onWebApp || providersList.length === 0 || !isUserProfessional;
   return (
-    <main className="secrets-page-container">
+    <div className="secrets-page-container">
       <section className="secrets-content-container">
         {isOnManageProvidersPage && (
           <div className="breadcrumb-container">
@@ -170,7 +170,7 @@ const SecretsLayout = ({ children }: { children?: React.ReactNode }) => {
         isLoading={deleteSecretModal.isOpen ? deleteSecretModal.isLoading : false}
         secretAlias={deleteSecretModal.isOpen ? deleteSecretModal.secretAlias : undefined}
       />
-    </main>
+    </div>
   );
 };
 

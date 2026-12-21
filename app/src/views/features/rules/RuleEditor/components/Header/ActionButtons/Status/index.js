@@ -161,7 +161,14 @@ const Status = ({
 
       {isSampleRule ? (
         <Tooltip open={showEnableRuleTooltip} title="Please enable the rule first" placement="bottom">
-          <Switch size="small" className="ml-3" checked={isChecked} disabled={isDisabled} onChange={handleOnContinue} />
+          <Switch
+            size="small"
+            className="ml-3"
+            aria-label="Rule status"
+            checked={isChecked}
+            disabled={isDisabled}
+            onChange={handleOnContinue}
+          />
         </Tooltip>
       ) : (
         <PremiumFeature
@@ -176,7 +183,7 @@ const Status = ({
           featureName={`${APP_CONSTANTS.RULE_TYPES_CONFIG[currentlySelectedRuleData.ruleType]?.NAME} rule`}
           source={currentlySelectedRuleData.ruleType}
         >
-          <Switch size="small" className="ml-3" checked={isChecked} disabled={isDisabled} />
+          <Switch size="small" className="ml-3" aria-label="Rule status" checked={isChecked} disabled={isDisabled} />
         </PremiumFeature>
       )}
     </div>

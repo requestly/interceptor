@@ -8,7 +8,7 @@
   --neutrals-gray-900: #161a25;
 
   /* Old Color scheme but new tokens */
-  --text-light: #b0b0b5b3;
+  --text-light: #b0b0b5cc; /* 80%: ~5:1 on #282828 (70% was 4.12:1) */
   --surface-0: #1b1b1b;
   --surface-3: var(--neutrals-gray-600);
   --background: #1b1b1b;

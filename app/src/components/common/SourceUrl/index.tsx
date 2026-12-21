@@ -28,6 +28,7 @@ export const SourceConditionInput: React.FC<SourceProps> = ({
         <Select
           disabled={disabled}
           value={source.key}
+          aria-label="Source key"
           className="source-condition-selector cursor-pointer uppercase"
           onChange={(value) => {
             onSourceChange({ ...source, key: value });
@@ -46,6 +47,7 @@ export const SourceConditionInput: React.FC<SourceProps> = ({
         <Select
           disabled={disabled}
           value={source.operator}
+          aria-label="Source operator"
           className="source-condition-selector cursor-pointer"
           onChange={(value) => {
             onSourceChange({ ...source, operator: value });

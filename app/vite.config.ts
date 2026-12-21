@@ -58,7 +58,8 @@ const config = async ({ mode }) => {
       }),
       generateSourcemap &&
         sentryVitePlugin({
-          authToken: process.env.VITE_SENTRY_AUTH_TOKEN,
+          // No authToken here: the plugin reads SENTRY_AUTH_TOKEN from the CI env.
+          // A VITE_* value would be inlined into the public bundle by `define` above.
           org: "requestly",
           project: "web-app",
           sourcemaps: {

@@ -39,15 +39,15 @@ const SettingsItem: React.FC<SettingsItemProps> = ({
             <Tooltip title={toolTipTitle} color="#000">
               {confirmation ? (
                 <Popconfirm {...confirmation}>
-                  <Switch checked={isActive} onChange={onChange} {...props} />
+                  <Switch aria-label={title} checked={isActive} onChange={onChange} {...props} />
                 </Popconfirm>
               ) : (
-                <Switch checked={isActive} onChange={onChange} {...props} />
+                <Switch aria-label={title} checked={isActive} onChange={onChange} {...props} />
               )}
             </Tooltip>
           ) : (
             <Tooltip title="Enforced organisation wide. Please contact support to change.">
-              <Switch defaultChecked={isActive} disabled {...props} />
+              <Switch aria-label={title} defaultChecked={isActive} disabled {...props} />
             </Tooltip>
           )}
         </Col>

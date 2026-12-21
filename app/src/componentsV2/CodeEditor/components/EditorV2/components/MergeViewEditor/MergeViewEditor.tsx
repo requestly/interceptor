@@ -11,9 +11,16 @@ interface Props {
   newValue: string;
   onMergeChunk: (mergedValue: string, newIncomingValue: string, type: "accept" | "reject") => void;
   onEditorReady: (view: ReactCodeMirrorRef) => void;
+  ariaLabel?: string;
 }
 
-export const MergeViewEditor: React.FC<Props> = ({ originalValue, newValue, onMergeChunk, onEditorReady }) => {
+export const MergeViewEditor: React.FC<Props> = ({
+  originalValue,
+  newValue,
+  onMergeChunk,
+  onEditorReady,
+  ariaLabel = "Code editor",
+}) => {
   const viewRef = useRef<EditorView | null>(null);
 
   const mergeViewExtension = useMemo(() => {
@@ -49,7 +56,13 @@ export const MergeViewEditor: React.FC<Props> = ({ originalValue, newValue, onMe
         viewRef.current = view;
       }}
       readOnly
-      extensions={[mergeViewExtension, javascript({ jsx: false }), customKeyBinding, EditorView.lineWrapping]}
+      extensions={[
+        mergeViewExtension,
+        javascript({ jsx: false }),
+        customKeyBinding,
+        EditorView.lineWrapping,
+        EditorView.contentAttributes.of({ "aria-label": ariaLabel }),
+      ]}
       basicSetup={{
         highlightActiveLine: false,
         bracketMatching: true,

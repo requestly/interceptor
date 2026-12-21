@@ -42,7 +42,20 @@ import {
   onNetworkBodyCaptured,
   onBodyRecorderReady,
   reopenNetworkRecordingPanel,
+  refreshIncognitoAllowedCache,
+  pauseNetworkRecording,
+  resumeNetworkRecording,
+  createNetworkRecordingGroup,
+  renameNetworkRecordingGroup,
+  moveNetworkRecordingRequests,
+  deleteNetworkRecordingRequests,
+  undoNetworkRecordingOperation,
 } from "../networkRecording";
+import { buildMetadataReply, senderOrigin } from "../networkRecording/groupsPort";
+import { extraHeadersAvailable } from "../networkRecording/webRequestListeners";
+
+const toIdList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
 
 /**
  * Derives the true origin of a message sender from browser-populated fields
@@ -72,19 +85,42 @@ export const initExternalMessageListener = () => {
   chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
     switch (message.action) {
       case EXTENSION_EXTERNAL_MESSAGES.GET_EXTENSION_METADATA:
-        isExtensionEnabled().then((enabled) => {
-          sendResponse({
-            name: chrome.runtime.getManifest().name,
-            version: chrome.runtime.getManifest().version,
-            isExtensionEnabled: enabled,
+        // Re-seed the incognito-allowed cache on every pre-flight (no change event exists) and
+        // expose it so LTS can gate the "Incognito window" option before a start.
+        Promise.all([isExtensionEnabled(), refreshIncognitoAllowedCache()])
+          .then(([enabled, incognitoAllowed]) => {
+            sendResponse(
+              buildMetadataReply(
+                {
+                  name: chrome.runtime.getManifest().name,
+                  version: chrome.runtime.getManifest().version,
+                  isExtensionEnabled: enabled,
+                  incognitoAllowed,
+                },
+                extraHeadersAvailable()
+              )
+            );
+          })
+          .catch(() => {
+            sendResponse(
+              buildMetadataReply(
+                {
+                  name: chrome.runtime.getManifest().name,
+                  version: chrome.runtime.getManifest().version,
+                  isExtensionEnabled: false,
+                  incognitoAllowed: false,
+                },
+                extraHeadersAvailable()
+              )
+            );
           });
-        });
         return true;
 
       case EXTENSION_EXTERNAL_MESSAGES.START_NETWORK_RECORDING:
         startNetworkRecording(message.payload?.url, message.payload?.config || {}, {
           tabId: sender.tab?.id,
           windowId: sender.tab?.windowId,
+          origin: senderOrigin(sender),
         }).then(sendResponse);
         return true;
 
@@ -132,7 +168,7 @@ export const initMessageHandler = () => {
 
       case CLIENT_MESSAGES.NETWORK_BODY_CAPTURED:
         // Network Interceptor v2: an XHR/Fetch body+headers captured by the SDK page script.
-        onNetworkBodyCaptured(sender.tab?.id, message.payload);
+        onNetworkBodyCaptured(sender.tab?.id, message.payload, sender.frameId, sender.url);
         break;
 
       case CLIENT_MESSAGES.NETWORK_BODY_RECORDER_READY:
@@ -330,6 +366,37 @@ export const initMessageHandler = () => {
       case EXTENSION_MESSAGES.GET_NETWORK_RECORDING_STATE:
         sendResponse(getNetworkRecordingState(message.tabId || sender.tab?.id));
         return true;
+
+      // Side panel commands for grouped recordings. Each replies synchronously with {ok, ...}.
+      case EXTENSION_MESSAGES.PAUSE_NETWORK_RECORDING:
+        sendResponse(pauseNetworkRecording(message.targetTabId));
+        break;
+
+      case EXTENSION_MESSAGES.RESUME_NETWORK_RECORDING:
+        sendResponse(resumeNetworkRecording(message.targetTabId));
+        break;
+
+      case EXTENSION_MESSAGES.NEW_NETWORK_RECORDING_GROUP:
+        sendResponse(createNetworkRecordingGroup(message.targetTabId));
+        break;
+
+      case EXTENSION_MESSAGES.RENAME_NETWORK_RECORDING_GROUP:
+        sendResponse(renameNetworkRecordingGroup(message.targetTabId, message.groupId, message.name));
+        break;
+
+      case EXTENSION_MESSAGES.MOVE_NETWORK_RECORDING_REQUESTS:
+        sendResponse(
+          moveNetworkRecordingRequests(message.targetTabId, toIdList(message.requestIds), message.targetGroupId)
+        );
+        break;
+
+      case EXTENSION_MESSAGES.DELETE_NETWORK_RECORDING_REQUESTS:
+        sendResponse(deleteNetworkRecordingRequests(message.targetTabId, toIdList(message.requestIds)));
+        break;
+
+      case EXTENSION_MESSAGES.UNDO_NETWORK_RECORDING_OPERATION:
+        sendResponse(undoNetworkRecordingOperation(message.targetTabId, message.opId));
+        break;
     }
 
     return false;

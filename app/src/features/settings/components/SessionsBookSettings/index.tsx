@@ -258,6 +258,7 @@ export const SessionsSettings: React.FC = () => {
             <div className="automatic-recording-switch">
               <span>{autoRecording?.isActive ? "Enabled" : "Disabled"}</span>
               <Switch
+                aria-label="Automatic recording"
                 disabled={!isValidPermission}
                 checked={!!autoRecording?.isActive}
                 onChange={handleAutoRecordingToggle}

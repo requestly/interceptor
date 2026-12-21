@@ -16,11 +16,12 @@ import { trackSignUpFailedEvent, trackSignupSuccessEvent } from "modules/analyti
 import { trackLoginSuccessEvent } from "modules/analytics/events/common/auth/login";
 import * as Sentry from "@sentry/react";
 import { AUTH_PROVIDERS } from "modules/analytics/constants";
-import { clearRedirectMetadata, getRedirectMetadata } from "features/onboarding/utils";
+import { clearRedirectMetadata, getRedirectMetadata, isAuthFlowPath } from "features/onboarding/utils";
+import { PRODUCTION_UI_HOSTS } from "utils/AppUtils";
+import { readAccessTokenFromUrl, urlWithoutAccessToken } from "./accessToken";
 
 const ARGUMENTS = {
   REDIRECT_URL: "redirectURL",
-  ACCESS_TOKEN: "accessToken",
 };
 
 const LoginHandler: React.FC = () => {
@@ -65,11 +66,18 @@ const LoginHandler: React.FC = () => {
     (url: string) => {
       try {
         const urlObj = new URL(url);
-        if (window.location.hostname === urlObj.hostname) {
+        if (urlObj.protocol !== "http:" && urlObj.protocol !== "https:") {
+          // Disallow non-http(s) schemes (javascript:, data:, etc.).
+          redirectToHome(appMode, navigate);
+        } else if (window.location.hostname === urlObj.hostname) {
           const navigateParams = urlObj.pathname + urlObj.search;
           navigate(navigateParams);
-        } else {
+        } else if (PRODUCTION_UI_HOSTS.includes(urlObj.hostname)) {
+          // Cross-origin, but a trusted Requestly host — honor the original target.
           window.open(url, "_self");
+        } else {
+          // Untrusted origin — do not follow (open-redirect / CWE-601).
+          redirectToHome(appMode, navigate);
         }
       } catch (error) {
         Logger.log("[LoginHandler-redirect] catch", { error });
@@ -102,8 +110,15 @@ const LoginHandler: React.FC = () => {
       clearRedirectMetadata();
     }
 
-    redirect(redirectURLFromParam ?? redirectURLFromLocalStorage ?? "");
-  }, [redirect, params, postLoginDesktopAppRedirect, isNewUser]);
+    const redirectURL = redirectURLFromParam ?? redirectURLFromLocalStorage ?? "";
+    // an auth route would send the user back to the form they just completed, home is the only sane fallback
+    if (!redirectURL || isAuthFlowPath(redirectURL)) {
+      redirectToHome(appMode, navigate);
+      return;
+    }
+
+    redirect(redirectURL);
+  }, [redirect, params, postLoginDesktopAppRedirect, isNewUser, appMode, navigate]);
 
   useEffect(() => {
     if (user.loggedIn && loginComplete) {
@@ -117,7 +132,14 @@ const LoginHandler: React.FC = () => {
     }
 
     isAuthenticationAttempted.current = true;
-    const accessToken = params.get(ARGUMENTS.ACCESS_TOKEN);
+    // RQ-3841: the token comes after "#" (never sent to a server), or in the query from older links.
+    const accessToken = readAccessTokenFromUrl(window.location.search, window.location.hash);
+    // Take it out of the address bar, and so out of browser history, as soon as it has been read.
+    // window.history keeps React Router's own state, so the router does not re-render.
+    const urlWithoutToken = urlWithoutAccessToken(window.location.href);
+    if (urlWithoutToken) {
+      window.history.replaceState(window.history.state, "", urlWithoutToken);
+    }
     if (!accessToken) {
       // this route is only meant to be accessed programmatically
       redirectToHome(appMode, navigate);

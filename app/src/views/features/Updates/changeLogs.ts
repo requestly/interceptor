@@ -9,6 +9,31 @@ const changeLogs: VersionedChangeLogs[] = [
     logs: [],
   },
   {
+    version: "26.12.16",
+    logs: [
+      "feat(network-recorder): opt-in response details for BrowserStack Load Testing (#191)",
+      "chore(deps): bump @requestly/web-sdk to 0.16.0 (#201)",
+      "fix(extension): match blocked sites on the domain and its subdomains only (RQ-8589) (#177)",
+      "fix(extension): look up content-script callbacks in a Map (RQ-9423) (#173)",
+      "fix(deps): override websocket-driver to 0.8.2 and cross-spawn to 7.1.2 (RQ-9898, RQ-9897) (#185)",
+    ],
+  },
+  {
+    version: "26.11.27",
+    logs: [
+      "feat: opt-in recorder groups — groups, pause, move/delete/undo, end-of-recording manifest (#136)",
+      "chore(deps): fix extension Dependabot alerts in browser-extension common and mv3",
+    ],
+  },
+  {
+    version: "26.9.29",
+    logs: ["fix: network recorder new-window now closes on stop when it holds extra tabs (#127)"],
+  },
+  {
+    version: "26.7.27",
+    logs: ["feat: extension network recorder open modes (new tab/window/incognito) + close-on-stop (#88)"],
+  },
+  {
     version: "26.6.10",
     logs: [
       "feat(extension): advanced recording settings for Network Interceptor (#66)",

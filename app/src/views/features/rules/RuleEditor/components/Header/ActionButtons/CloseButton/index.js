@@ -24,6 +24,7 @@ const CloseButton = ({ ruleType, mode }) => {
         size="small"
         type="transparent"
         data-dismiss="modal"
+        aria-label="Back"
         icon={<FiArrowLeft />}
         onClick={closeButtonHandler}
       />

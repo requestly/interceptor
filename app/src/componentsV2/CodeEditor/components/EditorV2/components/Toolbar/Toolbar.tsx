@@ -115,7 +115,7 @@ const CodeEditorToolbar: React.FC<CodeEditorToolbarProps> = ({
         {rightContent}
         {rightContent && <div className="code-editor-actions-separator" />}
         <Tooltip title={isCopied ? "Copied" : "Copy code"} color={theme.colors.black} mouseEnterDelay={0.6}>
-          <RQButton size="small" type="text" icon={<IoMdCopy />} onClick={handleCopyCode} />
+          <RQButton size="small" type="text" aria-label="Copy code" icon={<IoMdCopy />} onClick={handleCopyCode} />
         </Tooltip>
         {enablePrettify && (
           <Tooltip
@@ -126,6 +126,7 @@ const CodeEditorToolbar: React.FC<CodeEditorToolbarProps> = ({
             <RQButton
               size="small"
               type="text"
+              aria-label={language === EditorLanguage.JSON && isCodePrettified ? "View raw" : "Prettify code"}
               icon={isCodePrettified && code?.length > 0 ? <BsFiletypeRaw /> : <PiBracketsCurlyBold />}
               onClick={handleCodeFormatting}
             />
@@ -139,6 +140,7 @@ const CodeEditorToolbar: React.FC<CodeEditorToolbarProps> = ({
           <RQButton
             size="small"
             type="text"
+            aria-label={isFullScreen ? "Exit full screen" : "Full screen"}
             icon={isFullScreen ? <MdCloseFullscreen /> : <MdOpenInFull />}
             onClick={handleFullScreenToggle}
           />
