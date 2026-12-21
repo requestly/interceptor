@@ -9,12 +9,17 @@ declare const window: {
 class GlobalStateManager {
   // private variables: Record<string, any>;
 
-  private cacheSharedStateOnPage(tabId: number, url: string) {
+  /**
+   * `documentId` is the document that committed `url`. Targeting it, not frame 0, keeps the state
+   * out of a later document if the tab navigates again before this runs (RQ-3058). Browsers that
+   * give no documentId fall back to frame 0.
+   */
+  private cacheSharedStateOnPage(tabId: number, url: string, documentId?: string) {
     // Only state that a page of this origin saved (RQ-3058, RQ-6994).
     const sharedState = sharedStateFor(tabService.getData(tabId, TAB_SERVICE_DATA.SHARED_STATE), url);
 
     chrome.scripting.executeScript({
-      target: { tabId, frameIds: [0] },
+      target: documentId ? { tabId, documentIds: [documentId] } : { tabId, frameIds: [0] },
       func: (sharedState: Record<string, unknown>, PUBLIC_NAMESPACE: string) => {
         window[PUBLIC_NAMESPACE] = window[PUBLIC_NAMESPACE] || {};
         window[PUBLIC_NAMESPACE].sharedState = sharedState;
@@ -48,8 +53,8 @@ class GlobalStateManager {
   //   return this.variables;
   // }
 
-  initSharedStateCaching(tabId: number, url: string) {
-    this.cacheSharedStateOnPage(tabId, url);
+  initSharedStateCaching(tabId: number, url: string, documentId?: string) {
+    this.cacheSharedStateOnPage(tabId, url, documentId);
   }
 }
 

@@ -174,7 +174,11 @@ export const initClientSideCaching = async () => {
       // Shared state is put on the top page only and chosen by its origin, so an iframe commit
       // (for example a third-party frame) must not pick or reset it (RQ-3058).
       if (navigatedTabData.frameId === 0) {
-        globalStateManager.initSharedStateCaching(navigatedTabData.tabId, navigatedTabData.url);
+        globalStateManager.initSharedStateCaching(
+          navigatedTabData.tabId,
+          navigatedTabData.url,
+          navigatedTabData.documentId
+        );
       }
     }
   });
