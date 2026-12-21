@@ -171,7 +171,7 @@ export const initClientSideCaching = async () => {
     if (navigatedTabData.url && !/^https?:\/\//.test(navigatedTabData.url)) return;
     if (isExtensionStatusEnabled) {
       updateTabRuleCache(navigatedTabData.tabId, navigatedTabData.frameId);
-      globalStateManager.initSharedStateCaching(navigatedTabData.tabId);
+      globalStateManager.initSharedStateCaching(navigatedTabData.tabId, navigatedTabData.url);
     }
   });
 

@@ -1,5 +1,15 @@
 import { CLIENT_MESSAGES, EXTENSION_MESSAGES } from "common/constants";
 
+/**
+ * Any script on the page can post a "requestly:client" message, so the relay never forwards the
+ * page's object as it is: it sends the action and the one field that action uses (RQ-6994). The
+ * service worker takes the tab and origin from the sender, which the browser sets.
+ */
+const relayed = (data: { action: string } & Record<string, unknown>, field: string) => ({
+  action: data.action,
+  [field]: data[field],
+});
+
 export const initPageScriptMessageListener = () => {
   // SW → page relay for Network Interceptor v2 body capture start/stop control signals.
   // The page script (networkBodyRecorder, MAIN world) listens for source "requestly:extension".
@@ -31,7 +41,7 @@ export const initPageScriptMessageListener = () => {
         });
         break;
       case EXTENSION_MESSAGES.ON_BEFORE_AJAX_REQUEST:
-        chrome.runtime.sendMessage(event.data, () => {
+        chrome.runtime.sendMessage(relayed(event.data, "requestDetails"), () => {
           window.postMessage(
             {
               source: "requestly:client",
@@ -42,7 +52,7 @@ export const initPageScriptMessageListener = () => {
         });
         break;
       case EXTENSION_MESSAGES.ON_ERROR_OCCURRED:
-        chrome.runtime.sendMessage(event.data, () => {
+        chrome.runtime.sendMessage(relayed(event.data, "requestDetails"), () => {
           window.postMessage(
             {
               source: "requestly:client",
@@ -53,7 +63,7 @@ export const initPageScriptMessageListener = () => {
         });
         break;
       case EXTENSION_MESSAGES.CACHE_SHARED_STATE:
-        chrome.runtime.sendMessage(event.data);
+        chrome.runtime.sendMessage(relayed(event.data, "sharedState"));
         break;
       case CLIENT_MESSAGES.NETWORK_BODY_CAPTURED:
         // Network Interceptor v2: forward a captured XHR/Fetch body+headers to the SW.
