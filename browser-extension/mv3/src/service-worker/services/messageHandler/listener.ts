@@ -57,6 +57,16 @@ import { extraHeadersAvailable } from "../networkRecording/webRequestListeners";
 const toIdList = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
 
+/**
+ * The tab a message is about. A content script (sender.tab set) is limited to its own tab, which the
+ * browser sets and a page cannot forge; only an extension page, such as the side panel, may name
+ * another tab (RQ-6994).
+ */
+const senderTabOr = (sender: chrome.runtime.MessageSender, requestedTabId: unknown): number | undefined => {
+  if (sender.tab?.id !== undefined) return sender.tab.id;
+  return typeof requestedTabId === "number" ? requestedTabId : undefined;
+};
+
 export const initExternalMessageListener = () => {
   chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
     switch (message.action) {
@@ -249,7 +259,8 @@ export const initMessageHandler = () => {
         break;
 
       case EXTENSION_MESSAGES.RULE_EXECUTED:
-        const requestDetails = { ...message.requestDetails, tabId: message.requestDetails?.tabId || sender.tab?.id };
+        // From a content script, the tab is always the sender's own (RQ-6994).
+        const requestDetails = { ...message.requestDetails, tabId: senderTabOr(sender, message.requestDetails?.tabId) };
         ruleExecutionHandler.onRuleExecuted(message.rule, requestDetails);
         break;
 
@@ -271,7 +282,7 @@ export const initMessageHandler = () => {
         break;
 
       case EXTENSION_MESSAGES.CACHE_SHARED_STATE:
-        globalStateManager.updateSharedStateInStorage(sender.tab.id, message.sharedState);
+        globalStateManager.updateSharedStateInStorage(sender.tab.id, senderOrigin(sender), message.sharedState);
         break;
 
       case EXTENSION_MESSAGES.CONNECT_TO_DESKTOP_APP:
@@ -309,11 +320,11 @@ export const initMessageHandler = () => {
         break;
 
       case EXTENSION_MESSAGES.STOP_NETWORK_RECORDING:
-        stopNetworkRecording(message.targetTabId || sender.tab?.id);
+        stopNetworkRecording(senderTabOr(sender, message.targetTabId));
         break;
 
       case EXTENSION_MESSAGES.GET_NETWORK_RECORDING_STATE:
-        sendResponse(getNetworkRecordingState(message.tabId || sender.tab?.id));
+        sendResponse(getNetworkRecordingState(senderTabOr(sender, message.tabId)));
         return true;
 
       // Side panel commands for grouped recordings. Each replies synchronously with {ok, ...}.
