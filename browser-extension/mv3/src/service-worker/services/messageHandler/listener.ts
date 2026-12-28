@@ -14,7 +14,6 @@ import {
   watchRecording,
 } from "../sessionRecording";
 import { initCustomWidgets } from "../customWidgets";
-import { getAPIResponse } from "../apiClient";
 import { requestProcessor } from "../requestProcessor";
 import {
   handleTestRuleOnClientPageLoad,
@@ -175,10 +174,6 @@ export const initMessageHandler = () => {
 
       case EXTENSION_MESSAGES.GET_RULES_AND_GROUPS:
         getRulesAndGroups().then(sendResponse);
-        return true;
-
-      case EXTENSION_MESSAGES.GET_API_RESPONSE:
-        getAPIResponse(message.apiRequest).then(sendResponse);
         return true;
 
       case EXTENSION_MESSAGES.GET_EXECUTED_RULES:
