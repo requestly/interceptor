@@ -135,7 +135,6 @@ export const initMessageHandler = () => {
             return;
           }
           case EXTENSION_MESSAGES.GET_TAB_SESSION:
-          case EXTENSION_MESSAGES.GET_API_RESPONSE:
           case EXTENSION_MESSAGES.START_RECORDING_ON_URL:
           case EXTENSION_MESSAGES.TEST_RULE_ON_URL:
           case EXTENSION_MESSAGES.IS_PROXY_APPLIED:
