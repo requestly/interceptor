@@ -17,7 +17,6 @@ import { toast } from "utils/Toast";
 import PATHS from "config/constants/sub/paths";
 import { getSessionRecordingMetaData } from "store/features/session-recording/selectors";
 import { isAppOpenedInIframe } from "utils/AppUtils";
-import { CONSTANTS as GLOBAL_CONSTANTS } from "@requestly/requestly-core";
 import usePreLoadRemover from "hooks/usePreLoadRemover";
 
 export interface DraftSessionViewerProps {
@@ -27,7 +26,6 @@ export interface DraftSessionViewerProps {
 enum TabId {
   IMPORTED = "imported",
   MOCK = "mock",
-  IFRAME = "iframe",
 }
 
 export const DraftSessionScreen: React.FC<DraftSessionViewerProps> = ({ desktopMode = false }) => {
@@ -101,36 +99,7 @@ export const DraftSessionScreen: React.FC<DraftSessionViewerProps> = ({ desktopM
   }, [desktopMode, isImportedSession, dispatch, isOpenedInIframe]);
 
   useEffect(() => {
-    if (tabId === TabId.IFRAME) {
-      dispatch(sessionRecordingActions.setTrimmedSessiondata(null));
-      const handleViewDraftMessage = (event: any) => {
-        if (event.data.action === "viewDraftSession") {
-          setIsLoading(true);
-          populateSessionDataInStore(event.data.payload);
-          setIsLoading(false);
-        }
-      };
-
-      const handleResetDraftMessage = (event: any) => {
-        if (event.data.action === "resetDraftSessionViewer") {
-          setIsLoading(true);
-        }
-      };
-
-      window.addEventListener("message", handleViewDraftMessage);
-      window.addEventListener("message", handleResetDraftMessage);
-
-      return () => {
-        window.removeEventListener("message", handleViewDraftMessage);
-        window.removeEventListener("message", handleResetDraftMessage);
-      };
-    }
-  }, [dispatch, tabId, populateSessionDataInStore]);
-
-  useEffect(() => {
     if (isLoading && isPreLoaderRemoved) {
-      if (tabId === TabId.IFRAME) return;
-
       if (tabId === TabId.IMPORTED) {
         setIsLoading(false);
       } else if (tabId === TabId.MOCK) {
@@ -143,6 +112,9 @@ export const DraftSessionScreen: React.FC<DraftSessionViewerProps> = ({ desktopM
         );
         dispatch(sessionRecordingActions.setEvents(mockSession.events));
         setIsLoading(false);
+      } else if (Number.isNaN(parseInt(tabId ?? ""))) {
+        // Drafts are only opened by numeric tab id
+        navigate(PATHS.SESSIONS.ABSOLUTE);
       } else {
         dispatch(sessionRecordingActions.setTrimmedSessiondata(null));
         getTabSession(parseInt(tabId))
@@ -164,25 +136,13 @@ export const DraftSessionScreen: React.FC<DraftSessionViewerProps> = ({ desktopM
           });
       }
     }
-  }, [dispatch, tabId, populateSessionDataInStore, isLoading, isPreLoaderRemoved]);
+  }, [dispatch, navigate, tabId, populateSessionDataInStore, isLoading, isPreLoaderRemoved]);
 
   useEffect(() => {
     if (loadingError) {
       trackSessionRecordingFailed(loadingError);
     }
   }, [loadingError]);
-
-  useEffect(() => {
-    if (isOpenedInIframe) {
-      window.parent.postMessage(
-        {
-          action: "draftSessionViewerLoaded",
-          source: GLOBAL_CONSTANTS.CLIENT_SOURCE.SESSIONBEAR,
-        },
-        "*"
-      );
-    }
-  }, [isOpenedInIframe]);
 
   if (isLoading) {
     return <PageLoader message="Loading draft session..." />;

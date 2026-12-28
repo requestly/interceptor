@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { getUserAuthDetails } from "store/slices/global/user/selectors";
 import { RQButton } from "lib/design-system/components";
@@ -21,7 +21,6 @@ import Logger from "lib/logger";
 import { SOURCE } from "modules/analytics/events/common/constants";
 import APP_CONSTANTS from "config/constants";
 import { useSaveDraftSession } from "features/sessionBook/screens/DraftSessionScreen/hooks/useSaveDraftSession";
-import { isAppOpenedInIframe } from "utils/AppUtils";
 import { globalActions } from "store/slices/global/slice";
 import { Conditional } from "components/common/Conditional";
 import "./saveSessionButton.scss";
@@ -45,9 +44,6 @@ export const SaveSessionButton: React.FC<SaveSessionButtonProps> = ({ disabled, 
 
   const [isPopupVisible, setIsPopupVisible] = useState(false);
   const isDraftSession = location.pathname.includes("draft");
-  const isOpenedInIframe = useMemo(() => location.pathname.includes("iframe") && isAppOpenedInIframe(), [
-    location.pathname,
-  ]);
   const debugInfoToBeIncluded: CheckboxValueType[] = [DebugInfo.INCLUDE_NETWORK_LOGS, DebugInfo.INCLUDE_CONSOLE_LOGS];
   const [isLoading, setIsLoading] = useState(false);
 
@@ -92,18 +88,14 @@ export const SaveSessionButton: React.FC<SaveSessionButtonProps> = ({ disabled, 
     onSaveClick?.();
 
     setIsLoading(true);
-    saveDraftSession(
-      [DebugInfo.INCLUDE_NETWORK_LOGS, DebugInfo.INCLUDE_CONSOLE_LOGS],
-      isOpenedInIframe,
-      SOURCE.SAVE_DRAFT_SESSION
-    )
+    saveDraftSession([DebugInfo.INCLUDE_NETWORK_LOGS, DebugInfo.INCLUDE_CONSOLE_LOGS], SOURCE.SAVE_DRAFT_SESSION)
       .catch((err) => {
         Logger.log("Error while saving draft session", err);
       })
       .finally(() => {
         setIsLoading(false);
       });
-  }, [saveDraftSession, user?.loggedIn, dispatch, sessionRecordingMetadata, onSaveClick, isOpenedInIframe]);
+  }, [saveDraftSession, user?.loggedIn, dispatch, sessionRecordingMetadata, onSaveClick]);
 
   return (
     <div className="save-session-btn-container">

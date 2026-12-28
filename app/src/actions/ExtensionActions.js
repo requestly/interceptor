@@ -54,13 +54,6 @@ export function notifyAppLoadedToExtension() {
   });
 }
 
-export function getAPIResponse(apiRequest) {
-  return sendMessage({
-    action: GLOBAL_CONSTANTS.EXTENSION_MESSAGES.GET_API_RESPONSE,
-    apiRequest,
-  });
-}
-
 export function startRecordingOnUrl(url) {
   return sendMessage({
     action: GLOBAL_CONSTANTS.EXTENSION_MESSAGES.START_RECORDING_ON_URL,
