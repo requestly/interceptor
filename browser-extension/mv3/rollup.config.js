@@ -159,4 +159,13 @@ export default [
     },
     plugins: commonPlugins,
   },
+  {
+    ...commonConfig,
+    input: "src/page-scripts/networkBodyRecorderDetails.js",
+    output: {
+      file: `${OUTPUT_DIR}/page-scripts/networkBodyRecorderDetails.ps.js`,
+      format: "iife",
+    },
+    plugins: commonPlugins,
+  },
 ];

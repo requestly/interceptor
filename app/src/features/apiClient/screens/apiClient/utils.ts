@@ -1,4 +1,3 @@
-import { getAPIResponse as getAPIResponseViaExtension } from "actions/ExtensionActions";
 import { getAPIResponse as getAPIResponseViaProxy } from "actions/DesktopActions";
 import {
   AbortReason,
@@ -85,20 +84,9 @@ export const makeRequest = async (
     request.includeCredentials = request.includeCredentials ?? true; // Always include credentials for API requests
 
     if (appMode === CONSTANTS.APP_MODES.EXTENSION) {
-      getAPIResponseViaExtension(request)
-        .then((result: ResponseOrError) => {
-          if (!result) {
-            //Backward compatibility check
-            reject(new Error("Failed to make request. Please check if the URL is valid."));
-          } else if ("error" in result) {
-            reject(new Error(result.error));
-          } else {
-            resolve(result);
-          }
-        })
-        .finally(() => {
-          signal?.removeEventListener("abort", abortListener);
-        });
+      // The extension no longer makes requests for the app (RQ-2331)
+      signal?.removeEventListener("abort", abortListener);
+      reject(new Error("Requests can no longer be sent through the browser extension."));
     } else if (appMode === CONSTANTS.APP_MODES.DESKTOP) {
       getAPIResponseViaProxy(request)
         .then((result: ResponseOrError) => {

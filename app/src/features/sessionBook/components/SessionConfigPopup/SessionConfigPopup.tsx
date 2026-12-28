@@ -25,7 +25,6 @@ import { submitAttrUtil } from "utils/AnalyticsUtils";
 import { downloadSessionFile } from "features/sessionBook/utils/sessionFile";
 import { SOURCE } from "modules/analytics/events/common/constants";
 import Logger from "lib/logger";
-import { isAppOpenedInIframe } from "utils/AppUtils";
 import PATHS from "config/constants/sub/paths";
 import "./sessionConfigPopup.scss";
 
@@ -56,8 +55,6 @@ export const SessionConfigPopup: React.FC<Props> = ({ onClose, onSaveClick, sour
   const [includedDebugInfo, setIncludedDebugInfo] = useState<CheckboxValueType[]>(defaultDebugInfo);
   const isDraftSession =
     pathname.includes(PATHS.SESSIONS.DRAFT.INDEX) || appMode === GLOBAL_CONSTANTS.APP_MODES.DESKTOP;
-
-  const isOpenedInIframe = useMemo(() => pathname.includes("iframe") && isAppOpenedInIframe(), [pathname]);
 
   const isSessionLogOptionsAlreadySaved =
     tabId === "imported" || !isDraftSession || appMode === GLOBAL_CONSTANTS.APP_MODES.DESKTOP;
@@ -119,7 +116,7 @@ export const SessionConfigPopup: React.FC<Props> = ({ onClose, onSaveClick, sour
 
       setIsSaving(true);
       onSaveClick?.();
-      saveDraftSession(includedDebugInfo as DebugInfo[], isOpenedInIframe, source)
+      saveDraftSession(includedDebugInfo as DebugInfo[], source)
         .then(() => {
           onClose?.();
         })
@@ -137,7 +134,6 @@ export const SessionConfigPopup: React.FC<Props> = ({ onClose, onSaveClick, sour
       dispatch,
       source,
       onClose,
-      isOpenedInIframe,
       includedDebugInfo,
       saveDraftSession,
       user.loggedIn,

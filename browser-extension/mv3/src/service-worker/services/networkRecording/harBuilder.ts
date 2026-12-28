@@ -1,4 +1,5 @@
 import { Entry, Header, QueryString } from "har-format";
+import type { RecordedDetails } from "common/networkRecordingProtocol";
 
 /**
  * HAR Entry plus our extensions:
@@ -6,8 +7,9 @@ import { Entry, Header, QueryString } from "har-format";
  * - `_truncated`: per-body cap codes when the SDK page script dropped an over-size / media body
  *   (101 = request too large, 102 = response too large). Lets LTS tell "dropped (too large)"
  *   from a genuinely empty body. Mirrors the web-sdk RQNetworkEventErrorCodes.
+ * - `_details`: response details, only on recordings that opted in; see attachDetails.
  */
-export type NetworkHarEntry = Entry & { _error?: string; _truncated?: number[] };
+export type NetworkHarEntry = Entry & { _error?: string; _truncated?: number[]; _details?: RecordedDetails };
 
 /**
  * Shape posted by the networkBodyRecorder page script (derived from the web-sdk
@@ -35,6 +37,9 @@ export interface SdkNetworkPayload {
   // monotonic clock (performance.timeOrigin + performance.now()), and as epoch ms.
   postedAtHr?: number;
   postedAt?: number;
+  // Response-details recordings only: the non-POST request body the web-sdk read (requestBodyDetails.ts).
+  // Never read by buildSdkEntry.
+  requestBodyDetails?: { text?: string; size: number; truncated?: boolean; binary?: boolean; contentType?: string };
 }
 
 const MAX_SDK_CAPTURE_DELAY_MS = 60_000;
@@ -122,8 +127,21 @@ export const mapResourceType = (type: chrome.webRequest.ResourceType): NonNullab
   }
 };
 
-const toHarHeaders = (headers: chrome.webRequest.HttpHeader[] | undefined): Header[] =>
-  (headers || []).map((h) => ({ name: h.name, value: h.value ?? "" }));
+// Headers Chrome reports only to listeners registered with `extraHeaders` (Chromium
+// kExtraRequestHeaderNames / kExtraResponseHeaderNames). The listeners carry `extraHeaders` while a
+// response-details recording runs, so where `extraHeaders` exists base entries drop these to read as
+// they do without it. Firefox reports them to every listener, so its entries keep them.
+const HIDDEN_REQUEST_HEADERS = new Set(["accept-encoding", "accept-language", "cookie", "origin", "referer"]);
+const HIDDEN_RESPONSE_HEADERS = new Set(["set-cookie"]);
+const NONE_HIDDEN = new Set<string>();
+
+const toHarHeaders = (headers: chrome.webRequest.HttpHeader[] | undefined, hidden: Set<string>): Header[] =>
+  (headers || []).filter((h) => !hidden.has(h.name.toLowerCase())).map((h) => ({ name: h.name, value: h.value ?? "" }));
+
+/** A CORS preflight, which webRequest reports only while a listener has `extraHeaders`. */
+export const isCorsPreflight = (method: string, requestHeaders: chrome.webRequest.HttpHeader[] | undefined): boolean =>
+  method.toUpperCase() === "OPTIONS" &&
+  (requestHeaders || []).some((h) => h.name.toLowerCase() === "access-control-request-method");
 
 const parseHeaderValue = (headers: chrome.webRequest.HttpHeader[] | undefined, name: string): string | undefined => {
   if (!headers) return undefined;
@@ -172,7 +190,8 @@ export interface CorrelationData {
 export const buildCompletedEntry = (
   details: chrome.webRequest.WebResponseCacheDetails,
   correlation: CorrelationData | undefined,
-  requestId: string
+  requestId: string,
+  hideExtraHeaders = false
 ): NetworkHarEntry => {
   const startTime = correlation?.startTime ?? details.timeStamp;
   const wait = Math.max(0, Math.round(details.timeStamp - startTime));
@@ -186,7 +205,7 @@ export const buildCompletedEntry = (
       url: details.url,
       httpVersion: "",
       cookies: [],
-      headers: toHarHeaders(correlation?.requestHeaders),
+      headers: toHarHeaders(correlation?.requestHeaders, hideExtraHeaders ? HIDDEN_REQUEST_HEADERS : NONE_HIDDEN),
       queryString: parseQueryString(details.url),
       headersSize: -1,
       bodySize: -1,
@@ -196,7 +215,7 @@ export const buildCompletedEntry = (
       statusText,
       httpVersion,
       cookies: [],
-      headers: toHarHeaders(details.responseHeaders),
+      headers: toHarHeaders(details.responseHeaders, hideExtraHeaders ? HIDDEN_RESPONSE_HEADERS : NONE_HIDDEN),
       content: {
         size: parseContentLength(details.responseHeaders),
         mimeType: parseHeaderValue(details.responseHeaders, "content-type") || "",
@@ -224,7 +243,8 @@ export const buildErrorEntry = (
   details: chrome.webRequest.WebResponseErrorDetails,
   correlation: CorrelationData | undefined,
   requestId: string,
-  error: string
+  error: string,
+  hideExtraHeaders = false
 ): NetworkHarEntry => {
   const startTime = correlation?.startTime ?? details.timeStamp;
 
@@ -236,7 +256,7 @@ export const buildErrorEntry = (
       url: details.url,
       httpVersion: "",
       cookies: [],
-      headers: toHarHeaders(correlation?.requestHeaders),
+      headers: toHarHeaders(correlation?.requestHeaders, hideExtraHeaders ? HIDDEN_REQUEST_HEADERS : NONE_HIDDEN),
       queryString: parseQueryString(details.url),
       headersSize: -1,
       bodySize: -1,
@@ -340,5 +360,14 @@ export const buildSdkEntry = (payload: SdkNetworkPayload, requestId: string, sta
     entry._truncated = payload.errors;
   }
 
+  return entry;
+};
+
+/**
+ * Adds response details to a built entry, as the only change to it. Called when the entry is
+ * released for delivery, never by the builders above.
+ */
+export const attachDetails = (entry: NetworkHarEntry, details: RecordedDetails): NetworkHarEntry => {
+  entry._details = details;
   return entry;
 };

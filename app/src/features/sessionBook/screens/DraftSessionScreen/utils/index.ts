@@ -28,14 +28,9 @@ export const saveDraftSession = async (
   sessionRecordingMetadata: SessionRecordingMetadata,
   sessionEvents: any,
   recordingOptions: CheckboxValueType[],
-  source: string,
-  isOpenedInIframe?: boolean
+  source: string
 ) => {
   const recordingOptionsToSave = getRecordingOptionsToSave(recordingOptions);
-
-  if (isOpenedInIframe) {
-    window.parent.postMessage({ action: "draftSessionSaveClicked", source: "requestly:client" }, "*");
-  }
 
   return saveRecording(
     user?.details?.profile?.uid,
@@ -56,19 +51,12 @@ export const saveDraftSession = async (
         recording_mode: sessionRecordingMetadata?.recordingMode,
       });
 
-      if (isOpenedInIframe) {
-        window.parent.postMessage(
-          { action: "draftSessionSaved", source: "requestly:client", payload: { sessionId: response?.firestoreId } },
-          "*"
-        );
-      } else {
-        let path = "/" + PATHS.SESSIONS.RELATIVE + "/saved/" + response?.firestoreId;
-        if (appMode === GLOBAL_CONSTANTS.APP_MODES.DESKTOP)
-          path = PATHS.SESSIONS.DESKTOP.SAVED_WEB_SESSION_VIEWER.ABSOLUTE + `/${response?.firestoreId}`;
-        navigate(path, {
-          state: { fromApp: true, viewAfterSave: true },
-        });
-      }
+      let path = "/" + PATHS.SESSIONS.RELATIVE + "/saved/" + response?.firestoreId;
+      if (appMode === GLOBAL_CONSTANTS.APP_MODES.DESKTOP)
+        path = PATHS.SESSIONS.DESKTOP.SAVED_WEB_SESSION_VIEWER.ABSOLUTE + `/${response?.firestoreId}`;
+      navigate(path, {
+        state: { fromApp: true, viewAfterSave: true },
+      });
     } else {
       toast.error(response?.message);
       trackDraftSessionSaveFailed(response?.message);

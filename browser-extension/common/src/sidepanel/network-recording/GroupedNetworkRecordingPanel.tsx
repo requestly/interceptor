@@ -10,13 +10,15 @@ import {
 } from "../../networkRecordingProtocol";
 import { NetworkEntry } from "./types";
 import GroupHeader from "./components/GroupHeader";
-import GroupedRequestRow from "./components/GroupedRequestRow";
+import GroupedRequestRow, { RowToggle } from "./components/GroupedRequestRow";
 import { GROUP_NAME_MESSAGES } from "./components/GroupNameEditor";
 import { Icon } from "./components/icons";
 import { RowMenu } from "./components/MoveToMenu";
 import SelectionToolbar from "./components/SelectionToolbar";
 import StatusBanner from "./components/StatusBanner";
 import UndoBanner from "./components/UndoBanner";
+import ChainedRows from "./components/details/ChainedRows";
+import { DetailsTab } from "./components/details/DetailsTabs";
 import { formatTime, STOP_BANNERS, StopReason } from "./NetworkRecordingPanel";
 import {
   collapseAllBut,
@@ -46,6 +48,7 @@ export interface GroupedPanelInitialState {
   view?: PanelGroupsView;
   endTime?: number;
   manifest?: GroupsManifest;
+  responseDetails?: number;
 }
 
 type UndoState =
@@ -92,9 +95,11 @@ const GroupedNetworkRecordingPanel: React.FC<{ initial: GroupedPanelInitialState
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editorKey, setEditorKey] = useState(0);
   const [undo, setUndo] = useState<UndoState | null>(null);
   const [flashIds, setFlashIds] = useState<Set<string>>(new Set());
+  const [openRowKey, setOpenRowKey] = useState<string | null>(null);
+  const [detailsTab, setDetailsTab] = useState<DetailsTab>("response");
+  const detailsEnabled = (initial.responseDetails ?? 0) >= 1;
   const viewRef = useRef(view);
   viewRef.current = view;
 
@@ -249,9 +254,6 @@ const GroupedNetworkRecordingPanel: React.FC<{ initial: GroupedPanelInitialState
         result.groupId
       )
     );
-    setEditingId(result.groupId);
-    // A new key remounts the editor so it takes focus.
-    setEditorKey((key) => key + 1);
   };
 
   const handleRename = async (groupId: string, name: string): Promise<GroupNameRejection | null> => {
@@ -465,7 +467,6 @@ const GroupedNetworkRecordingPanel: React.FC<{ initial: GroupedPanelInitialState
                 active={isActive}
                 paused={paused}
                 editing={editingId === group.id}
-                editorKey={editorKey}
                 readOnly={!isRecording}
                 otherNames={groups.filter((g) => g.id !== group.id).map((g) => g.name)}
                 checkbox={
@@ -491,10 +492,12 @@ const GroupedNetworkRecordingPanel: React.FC<{ initial: GroupedPanelInitialState
                   {visibleIds.map((id) => {
                     const entry = entriesRef.current.get(id);
                     const label = `${entry.request.method} ${rowLabel(entry.request.url, entry._resourceType)}`;
-                    return (
+                    const renderRow = (toggle?: RowToggle, status?: number) => (
                       <GroupedRequestRow
                         key={id}
                         entry={entry}
+                        toggle={toggle}
+                        status={status}
                         flash={flashIds.has(id)}
                         selection={
                           isRecording
@@ -516,6 +519,20 @@ const GroupedNetworkRecordingPanel: React.FC<{ initial: GroupedPanelInitialState
                             : undefined
                         }
                       />
+                    );
+                    return detailsEnabled ? (
+                      <ChainedRows
+                        key={id}
+                        entry={entry}
+                        requestId={id}
+                        openKey={openRowKey}
+                        tab={detailsTab}
+                        onTabChange={setDetailsTab}
+                        onOpenKeyChange={setOpenRowKey}
+                        renderEntryRow={renderRow}
+                      />
+                    ) : (
+                      renderRow()
                     );
                   })}
                   {visibleIds.length === 0 && (

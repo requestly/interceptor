@@ -49,7 +49,6 @@ Web Components (Custom Elements) injected into target pages for in-page UI:
 - **`session-recording-widgets/`** — Session recording UI:
   - `manual-mode-widget/` — Controls for manual recording.
   - `auto-mode-widget/` — Controls for auto recording.
-  - `draft-session-viewer/` — Preview of recorded session.
   - `post-session-save-widget/` — Post-save confirmation widget.
 - **`abstract-classes/draggable-widget.ts`** — Base class for draggable floating widgets.
 

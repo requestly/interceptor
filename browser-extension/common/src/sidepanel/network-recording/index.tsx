@@ -5,7 +5,10 @@ import GroupedNetworkRecordingPanel, { GroupedPanelInitialState } from "./Groupe
 import { resolvePanelTabId } from "./panelTab";
 import "./index.css";
 
-type PanelMode = { kind: "loading" } | { kind: "flat" } | { kind: "grouped"; initial: GroupedPanelInitialState };
+type PanelMode =
+  | { kind: "loading" }
+  | { kind: "flat"; responseDetails?: number }
+  | { kind: "grouped"; initial: GroupedPanelInitialState };
 
 // A recording that opted in to groups gets the grouped panel; every other recording keeps today's.
 const PanelRoot: React.FC = () => {
@@ -19,13 +22,17 @@ const PanelRoot: React.FC = () => {
       }
       chrome.runtime.sendMessage({ action: "getNetworkRecordingState", tabId }, (response) => {
         void chrome.runtime.lastError;
-        setMode(response?.groupsEnabled ? { kind: "grouped", initial: { ...response, tabId } } : { kind: "flat" });
+        setMode(
+          response?.groupsEnabled
+            ? { kind: "grouped", initial: { ...response, tabId } }
+            : { kind: "flat", responseDetails: response?.responseDetails }
+        );
       });
     });
   }, []);
 
   if (mode.kind === "loading") return null;
-  if (mode.kind === "flat") return <NetworkRecordingPanel />;
+  if (mode.kind === "flat") return <NetworkRecordingPanel responseDetails={mode.responseDetails} />;
   return <GroupedNetworkRecordingPanel initial={mode.initial} />;
 };
 

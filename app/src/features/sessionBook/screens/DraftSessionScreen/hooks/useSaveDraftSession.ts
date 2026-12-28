@@ -1,5 +1,5 @@
 import { getRecordingOptionsToSave } from "features/sessionBook/utils/sessionFile";
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import { getAppMode } from "store/selectors";
@@ -29,11 +29,10 @@ export const useSaveDraftSession = () => {
   const sessionRecordingMetadata = useSelector(getSessionRecordingMetaData);
   const sessionAttributes = useSelector(getSessionRecordingAttributes);
   const sessionEvents = useSelector(getSessionRecordingEvents);
-  const [searchParams] = useState(new URLSearchParams(window.location.search));
   const trimmedSessionData = useSelector(getTrimmedSessionData);
 
   const saveDraftSessionHandler = useCallback(
-    async (recordingOptions: DebugInfo[], isOpenedInIframe: boolean, source: string) => {
+    async (recordingOptions: DebugInfo[], source: string) => {
       const sessionEventsToSave = trimmedSessionData?.events ?? sessionEvents;
       const attributes = {
         ...sessionAttributes,
@@ -42,28 +41,10 @@ export const useSaveDraftSession = () => {
       const sessionMetadata = { ...sessionRecordingMetadata, sessionAttributes: attributes };
 
       const recordingOptionsToSave = getRecordingOptionsToSave(recordingOptions);
-      const clientSource = GLOBAL_CONSTANTS.CLIENT_SOURCE.REQUESTLY;
-
-      if (isOpenedInIframe) {
-        window.parent.postMessage(
-          {
-            action: "draftSessionSaveClicked",
-            source: clientSource,
-            payload: {
-              name: sessionRecordingMetadata?.name,
-              description: sessionRecordingMetadata?.description,
-              recordingOptions: recordingOptions,
-            },
-          },
-          "*"
-        );
-      }
-
-      const workspaceId = isOpenedInIframe ? searchParams.get("workspaceId") : activeWorkspaceId;
 
       return saveRecording(
         user?.details?.profile?.uid,
-        workspaceId ?? null,
+        activeWorkspaceId ?? null,
         sessionMetadata,
         compressEvents(getSessionEventsToSave(sessionEventsToSave, recordingOptionsToSave)),
         recordingOptionsToSave,
@@ -80,23 +61,12 @@ export const useSaveDraftSession = () => {
             recording_mode: sessionRecordingMetadata?.recordingMode,
           });
 
-          if (isOpenedInIframe) {
-            window.parent.postMessage(
-              {
-                action: "draftSessionSaved",
-                source: clientSource,
-                payload: { sessionId: response?.firestoreId },
-              },
-              "*"
-            );
-          } else {
-            let path = "/" + PATHS.SESSIONS.RELATIVE + "/saved/" + response?.firestoreId;
-            if (appMode === GLOBAL_CONSTANTS.APP_MODES.DESKTOP)
-              path = PATHS.SESSIONS.DESKTOP.SAVED_WEB_SESSION_VIEWER.ABSOLUTE + `/${response?.firestoreId}`;
-            navigate(path, {
-              state: { fromApp: true, viewAfterSave: true },
-            });
-          }
+          let path = "/" + PATHS.SESSIONS.RELATIVE + "/saved/" + response?.firestoreId;
+          if (appMode === GLOBAL_CONSTANTS.APP_MODES.DESKTOP)
+            path = PATHS.SESSIONS.DESKTOP.SAVED_WEB_SESSION_VIEWER.ABSOLUTE + `/${response?.firestoreId}`;
+          navigate(path, {
+            state: { fromApp: true, viewAfterSave: true },
+          });
         } else {
           toast.error(response?.message);
           trackDraftSessionSaveFailed(response?.message);
@@ -112,7 +82,6 @@ export const useSaveDraftSession = () => {
       user,
       sessionEvents,
       sessionRecordingMetadata,
-      searchParams,
       trimmedSessionData,
       sessionAttributes,
     ]

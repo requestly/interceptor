@@ -33,12 +33,7 @@
   color-scheme: dark;
   background: var(--gp-bg);
   color: var(--gp-text);
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 12px;
   line-height: 16px;
 }
@@ -491,7 +486,7 @@
   flex-wrap: wrap;
   gap: 0 4px;
   min-height: var(--gp-row-h);
-  padding: 0 8px 0 10px;
+  padding: 0 6px 0 10px;
   border-left: 2px solid transparent;
 }
 
@@ -651,13 +646,34 @@
   display: flex;
   align-items: center;
   height: var(--gp-row-h);
-  padding: 2.5px 6px 0 12px;
+  padding: 2.5px 6px 0 30px;
   font-family: var(--gp-mono);
   font-size: 11.25px;
 }
 
-.gp-row > .gp-check-slot {
-  margin-right: 6px;
+/* Checkbox sits at the trailing edge, just before the row/group action (⋮ or rename). */
+.gp-row > .gp-check-slot,
+.gp-group-header > .gp-check-slot {
+  order: 1;
+  margin: 0 0 0 6px;
+}
+
+/* The row's top padding centres the text optically; the controls centre on the full row instead. */
+.gp-row > .gp-check-slot,
+.gp-row > .gp-action-slot {
+  align-self: stretch;
+  margin-top: -2.5px;
+}
+
+.gp-row > .gp-action-slot,
+.gp-group-header > .gp-action-slot {
+  order: 2;
+  width: 24px;
+}
+
+/* The header's flex gap sits between checkbox and action; drop it so both checkboxes share a column. */
+.gp-group-header > .gp-check-slot {
+  margin-right: -4px;
 }
 
 .gp-row > .gp-action-slot {
@@ -794,12 +810,7 @@
   border: 1px solid var(--gp-menu-border);
   border-radius: 6px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 11.5px;
 }
 
@@ -972,4 +983,301 @@
 
 .gp-version {
   margin-left: auto;
+}
+
+/* --- Request details (response-details recordings only) ---------------------------------------- */
+
+.gp-scope {
+  --gp-surface: #27272a;
+  --gp-line: #27272a;
+  --gp-control-border: #38383b;
+  --gp-text: #d4d4d8;
+  --gp-text-strong: #f4f4f5;
+  --gp-muted: #a1a1aa;
+  --gp-faint: #71717a;
+  --gp-blue: #004eeb;
+  --gp-blue-text: #60a5fa;
+  --gp-blue-wash: #171f39;
+  --gp-link: #4e8dff;
+  --gp-menu-border: #373737;
+  --gp-red: #f87171;
+  --gp-amber: #fbbf24;
+  --gp-green: #34d399;
+  --gp-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --gp-pad: 12px;
+  --gp-row-h: 28px;
+  color: var(--gp-text);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+:where(.gp-scope) button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.gp-row--clickable {
+  cursor: pointer;
+}
+
+.gp-row--clickable:focus-visible,
+.network-row--clickable:focus-visible {
+  outline: 1px solid var(--gp-blue-text);
+  outline-offset: -1px;
+}
+
+.gp-row--open,
+.gp-row--open:hover {
+  background: var(--gp-blue-wash);
+}
+
+.network-row--clickable {
+  cursor: pointer;
+}
+
+.network-row--open {
+  background: #171f39;
+}
+
+.gp-row--chain .gp-row-path {
+  color: var(--gp-muted);
+}
+
+.gp-details {
+  padding: 2px var(--gp-pad) 8px 31px;
+  background: var(--gp-surface);
+  border-bottom: 1px solid var(--gp-line);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 11.25px;
+}
+
+.gp-dtabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--gp-control-border);
+  margin-bottom: 4px;
+}
+
+.gp-dtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  color: var(--gp-muted);
+  border-bottom: 2px solid transparent;
+}
+
+.gp-dtab--active {
+  color: var(--gp-text-strong);
+  border-bottom-color: var(--gp-link);
+}
+
+.gp-dtab .gp-status {
+  margin-left: 0;
+}
+
+.gp-dpanel {
+  max-height: clamp(150px, 40vh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.gp-dpanel::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.gp-dpanel::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.gp-dpanel::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+  border-radius: 3px;
+}
+
+.gp-dsec {
+  margin-top: 2px;
+}
+
+.gp-dsec-head {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+.gp-dsec-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  height: 24px;
+  color: var(--gp-text-strong);
+  font-weight: 600;
+  text-align: left;
+}
+
+.gp-dsec-count {
+  color: var(--gp-muted);
+  font-weight: 400;
+}
+
+.gp-dsec-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.gp-dsec-body {
+  padding: 2px 0 6px 18px;
+}
+
+.gp-icon-btn--on {
+  background: var(--gp-surface);
+  color: var(--gp-text-strong);
+}
+
+.gp-dempty {
+  color: var(--gp-muted);
+}
+
+.gp-redirect-url {
+  word-break: break-all;
+}
+
+.gp-dnotice {
+  margin: 0 0 8px;
+  color: var(--gp-muted);
+}
+
+.gp-kv {
+  margin: 0;
+}
+
+.gp-kv-row {
+  display: grid;
+  grid-template-columns: minmax(80px, 38%) 1fr;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.gp-kv-name {
+  color: var(--gp-muted);
+  overflow-wrap: anywhere;
+}
+
+.gp-kv-value {
+  margin: 0;
+  color: var(--gp-text);
+  font-family: var(--gp-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.gp-body-box {
+  border: 1px solid var(--gp-control-border);
+  border-radius: 4px;
+  overflow: hidden;
+  font-size: 11px;
+}
+
+.gp-body-box .cm-editor {
+  background: #1e1e1e;
+}
+
+.gp-body-box .cm-editor.cm-focused {
+  outline: none;
+}
+
+.gp-body-box .cm-searchMatch {
+  background: rgba(251, 191, 36, 0.28);
+  outline: none;
+}
+
+.gp-body-box .cm-searchMatch-selected {
+  background: rgba(251, 191, 36, 0.75);
+  color: #18181b;
+}
+
+.gp-cm-search-anchor {
+  display: none;
+}
+
+.gp-body-notice {
+  margin-bottom: 4px;
+  color: var(--gp-muted);
+}
+
+.gp-bsearch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.gp-bsearch-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  background: var(--gp-surface);
+  border: 1px solid var(--gp-control-border);
+  border-radius: 4px;
+  color: var(--gp-text);
+  font: inherit;
+}
+
+.gp-bsearch-input:focus {
+  outline: none;
+  border-color: var(--gp-link);
+}
+
+.gp-bsearch-count {
+  flex: none;
+  color: var(--gp-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.gp-redirect {
+  display: inline;
+}
+
+.gp-redirect-link {
+  padding: 0;
+  color: var(--gp-link);
+  font-family: var(--gp-mono);
+  text-align: left;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.gp-redirect-tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  max-width: calc(100vw - 16px);
+  padding: 6px 8px;
+  background: #0b0b0c;
+  border: 1px solid var(--gp-menu-border);
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  color: var(--gp-text-strong);
+  font-family: var(--gp-mono);
+  font-size: 11px;
+  line-height: 15px;
+  overflow-wrap: anywhere;
+  width: max-content;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.gp-redirect-tip--open {
+  opacity: 1;
+  visibility: visible;
 }
