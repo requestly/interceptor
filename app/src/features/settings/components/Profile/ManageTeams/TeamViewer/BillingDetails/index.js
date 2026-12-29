@@ -20,14 +20,17 @@ const BillingDetails = ({ isTeamAdmin, teamDetails }) => {
   const navigate = useNavigate();
   const user = useSelector(getUserAuthDetails);
 
-  const [billingId, setBillingId] = useState(null);
+  // undefined while the lookup is pending, null when the user has no access to the billing team
+  const [billingId, setBillingId] = useState();
   const [isBillingTeamMapped, setIsBillingTeamMapped] = useState(false);
 
   useEffect(() => {
-    fetchBillingIdByOwner(teamDetails.owner, user?.details?.profile?.uid).then(({ billingId, mappedWorkspaces }) => {
-      setBillingId(billingId);
-      setIsBillingTeamMapped(mappedWorkspaces?.includes(teamDetails.id));
-    });
+    fetchBillingIdByOwner(teamDetails.owner, user?.details?.profile?.uid)
+      .then(({ billingId, mappedWorkspaces }) => {
+        setBillingId(billingId);
+        setIsBillingTeamMapped(mappedWorkspaces?.includes(teamDetails.id));
+      })
+      .catch(() => setBillingId((prevBillingId) => prevBillingId ?? null));
   });
 
   return isTeamAdmin ? (
@@ -40,6 +43,7 @@ const BillingDetails = ({ isTeamAdmin, teamDetails }) => {
         <Col>
           <RQButton
             type="primary"
+            loading={billingId === undefined}
             onClick={() => {
               trackWorkspaceSettingsGoToBillingTeamClicked(teamDetails.id);
               if (billingId) {
@@ -69,11 +73,9 @@ const BillingDetails = ({ isTeamAdmin, teamDetails }) => {
       <Row className="w-full">
         <SettingsItem
           isActive={isBillingTeamMapped}
+          isTogglable={billingId !== null}
+          loading={billingId === undefined}
           onChange={(checked) => {
-            if (!billingId) {
-              toast.error("Billing team not found. Please contact support.");
-              return;
-            }
             toggleWorkspaceMappingInBillingTeam(billingId, teamDetails.id, checked)
               .then(() => {
                 trackWorkspaceSettingsAutomaticMappingToggleClicked(teamDetails.id, checked);
@@ -90,7 +92,11 @@ const BillingDetails = ({ isTeamAdmin, teamDetails }) => {
               });
           }}
           title="Automatically assign license to the members joinning this workspace"
-          caption="Enable automatic inclusion in the billing team for members joining this workspace"
+          caption={
+            billingId === null
+              ? "Only members of the workspace owner's billing team can view or change this setting"
+              : "Enable automatic inclusion in the billing team for members joining this workspace"
+          }
         />
       </Row>
       <Typography.Text className="billing-non-admin-message">
