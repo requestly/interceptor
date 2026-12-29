@@ -70,6 +70,10 @@ const BillingDetails = ({ isTeamAdmin, teamDetails }) => {
         <SettingsItem
           isActive={isBillingTeamMapped}
           onChange={(checked) => {
+            if (!billingId) {
+              toast.error("Billing team not found. Please contact support.");
+              return;
+            }
             toggleWorkspaceMappingInBillingTeam(billingId, teamDetails.id, checked)
               .then(() => {
                 trackWorkspaceSettingsAutomaticMappingToggleClicked(teamDetails.id, checked);

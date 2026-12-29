@@ -108,6 +108,7 @@ const AddMemberModal = ({ isOpen, toggleModal, callback, teamId: currentTeamId, 
     }
 
     if (
+      billingTeamId &&
       !isAddToBillingViewVisible &&
       !isBillingTeamMapped &&
       isTeamAdmin &&
@@ -167,6 +168,7 @@ const AddMemberModal = ({ isOpen, toggleModal, callback, teamId: currentTeamId, 
     toggleModal,
     isAddToBillingViewVisible,
     isTeamAdmin,
+    billingTeamId,
     isBillingTeamMapped,
     isAppSumoDeal,
     userInviteRole,
