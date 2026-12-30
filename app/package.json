@@ -238,6 +238,7 @@
       "undici": "6.29.1"
     },
     "cross-spawn": "7.1.2",
+    "parse5": "8.1.1",
     "websocket-driver": "0.8.3"
   }
 }

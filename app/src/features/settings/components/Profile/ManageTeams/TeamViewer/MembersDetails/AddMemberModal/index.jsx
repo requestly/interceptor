@@ -40,7 +40,8 @@ const AddMemberModal = ({ isOpen, toggleModal, callback, teamId: currentTeamId, 
   const [isPublicInviteLoading, setPublicInviteLoading] = useState(false);
   const [isVerifiedBusinessUser, setIsVerifiedBusinessUser] = useState(false);
   const [isAddToBillingViewVisible, setIsAddToBillingViewVisible] = useState(false);
-  const [billingTeamId, setBillingTeamId] = useState(null);
+  // undefined while the lookup is pending, null when the user has no access to the billing team
+  const [billingTeamId, setBillingTeamId] = useState();
   const [isBillingTeamMapped, setIsBillingTeamMapped] = useState(false);
 
   // Global state
@@ -108,6 +109,7 @@ const AddMemberModal = ({ isOpen, toggleModal, callback, teamId: currentTeamId, 
     }
 
     if (
+      billingTeamId &&
       !isAddToBillingViewVisible &&
       !isBillingTeamMapped &&
       isTeamAdmin &&
@@ -167,6 +169,7 @@ const AddMemberModal = ({ isOpen, toggleModal, callback, teamId: currentTeamId, 
     toggleModal,
     isAddToBillingViewVisible,
     isTeamAdmin,
+    billingTeamId,
     isBillingTeamMapped,
     isAppSumoDeal,
     userInviteRole,
@@ -222,10 +225,20 @@ const AddMemberModal = ({ isOpen, toggleModal, callback, teamId: currentTeamId, 
   }, [isOpen, fetchPublicInvites]);
 
   useEffect(() => {
-    fetchBillingIdByOwner(teamDetails?.owner, user?.details?.profile?.uid).then(({ billingId, mappedWorkspaces }) => {
-      setBillingTeamId(billingId);
-      setIsBillingTeamMapped(mappedWorkspaces?.includes(teamDetails?.id));
-    });
+    let isStale = false;
+    setBillingTeamId(undefined);
+    fetchBillingIdByOwner(teamDetails?.owner, user?.details?.profile?.uid)
+      .then(({ billingId, mappedWorkspaces }) => {
+        if (isStale) return;
+        setBillingTeamId(billingId);
+        setIsBillingTeamMapped(mappedWorkspaces?.includes(teamDetails?.id));
+      })
+      .catch(() => {
+        if (!isStale) setBillingTeamId(null);
+      });
+    return () => {
+      isStale = true;
+    };
   }, [teamDetails?.id, teamDetails?.owner, user?.details?.profile?.uid]);
 
   if (!teamId) return null;
@@ -296,7 +309,7 @@ const AddMemberModal = ({ isOpen, toggleModal, callback, teamId: currentTeamId, 
                       type={userEmail.length ? "primary" : "default"}
                       htmlType="submit"
                       onClick={handleAddMember}
-                      loading={isProcessing}
+                      loading={isProcessing || billingTeamId === undefined}
                     >
                       Invite People
                     </RQButton>

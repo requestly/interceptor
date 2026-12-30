@@ -91,19 +91,20 @@ export const fetchBillingIdByOwner = async (ownerId: string, uid: string) => {
       mappedWorkspaces: [],
     };
 
-  const billingQuery = query(collection(getFirestore(firebaseApp), "billing"), where("owner", "==", ownerId));
+  // Look only at the user's own billing teams.
+  const billingQuery = query(collection(getFirestore(firebaseApp), "billing"), where(`members.${uid}`, "!=", null));
 
   const snapshot = await getDocs(billingQuery);
+  const billingTeam = snapshot.docs.find((team) => team.data().owner === ownerId);
 
-  if (snapshot.empty) {
+  if (!billingTeam) {
     return {
       billingId: null,
       mappedWorkspaces: [],
     };
   }
 
-  const billingId = snapshot.docs[0].id;
-  return { billingId, mappedWorkspaces: snapshot.docs[0].data().billedWorkspaces };
+  return { billingId: billingTeam.id, mappedWorkspaces: billingTeam.data().billedWorkspaces };
 };
 
 export const toggleWorkspaceMappingInBillingTeam = async (
