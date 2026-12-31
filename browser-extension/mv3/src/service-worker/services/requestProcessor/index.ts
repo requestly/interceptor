@@ -4,6 +4,7 @@ import { handleInitiatorDomainFunction } from "./handleInitiatorDomainFunction";
 import rulesStorageService from "../../../rulesStorageService";
 import { RuleType } from "common/types";
 import { handleCSPError } from "./handleCSPError";
+import { hasCodeRule } from "./codeRules";
 
 class RequestProcessor {
   constructor() {}
@@ -27,7 +28,9 @@ class RequestProcessor {
   onErrorOccurred = async (tabId: number, requestDetails: AJAXRequestDetails): Promise<void> => {
     const enabledRules = await rulesStorageService.getEnabledRules();
 
-    if (enabledRules.length === 0) {
+    // Only a Request or Response code rule can fail on a strict CSP. With no enabled code rule there is
+    // no reason to remove a page's CSP, so a page message alone can't trigger it (RQ-3050).
+    if (!hasCodeRule(enabledRules)) {
       return;
     }
 
