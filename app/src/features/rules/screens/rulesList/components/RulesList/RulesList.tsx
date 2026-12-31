@@ -15,6 +15,7 @@ import { isExtensionInstalled, isSafariBrowser } from "actions/ExtensionActions"
 import ExtensionDeactivationMessage from "components/misc/ExtensionDeactivationMessage";
 import InstallExtensionCTA from "components/misc/InstallExtensionCTA";
 import { getFilteredRecords } from "./utils";
+import { RULES_SEARCH_PARAM, withRulesSearchValue } from "./utils/searchParams";
 import RulesListContentHeader from "./components/RulesListContentHeader/RulesListContentHeader";
 import { useSearchParams } from "react-router-dom";
 import { RQBreadcrumb } from "lib/design-system-v2/components";
@@ -28,10 +29,14 @@ const RulesList: React.FC<Props> = () => {
   const user = useSelector(getUserAuthDetails);
   const isRuleListLoading = useSelector(getIsRulesListLoading);
   const [isLoading, setIsLoading] = useState(true);
-  const [searchValue, setSearchValue] = useState("");
   const isFeatureLimiterOn = useFeatureIsOn("show_feature_limit_banner");
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const activeFilter = useMemo(() => searchParams.get("filter") || "all", [searchParams]);
+  // Kept in the URL like `filter`, so the search survives opening a rule and coming back
+  const searchValue = searchParams.get(RULES_SEARCH_PARAM) ?? "";
+  const setSearchValue = (value: string) => {
+    setSearchParams((params) => withRulesSearchValue(params, value), { replace: true });
+  };
 
   useFetchAndUpdateRules({ setIsLoading: setIsLoading });
 
