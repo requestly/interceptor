@@ -171,7 +171,15 @@ export const initClientSideCaching = async () => {
     if (navigatedTabData.url && !/^https?:\/\//.test(navigatedTabData.url)) return;
     if (isExtensionStatusEnabled) {
       updateTabRuleCache(navigatedTabData.tabId, navigatedTabData.frameId);
-      globalStateManager.initSharedStateCaching(navigatedTabData.tabId);
+      // Shared state is put on the top page only and chosen by its origin, so an iframe commit
+      // (for example a third-party frame) must not pick or reset it (RQ-3058).
+      if (navigatedTabData.frameId === 0) {
+        globalStateManager.initSharedStateCaching(
+          navigatedTabData.tabId,
+          navigatedTabData.url,
+          navigatedTabData.documentId
+        );
+      }
     }
   });
 
